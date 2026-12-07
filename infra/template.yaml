@@ -1,0 +1,339 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: NotchAI backend - Cognito accounts, per-user data, audit log, streaming API on Lambda
+
+Parameters:
+  CodeBucket: { Type: String }
+  CodeKey: { Type: String }
+  SiteUrl:
+    Type: String
+    Default: http://localhost:3000
+    Description: Public origin of the website (no trailing slash). Verification and reset links point here.
+  AlarmEmail: { Type: String, Default: "" }
+  ReservedConcurrency: { Type: Number, Default: 25 }
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Resources:
+  # ---------- tables ----------
+  # Rate-limit counters and one-time app sign-in codes. Everything here expires (TTL).
+  RateLimitTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }]
+      KeySchema: [{ AttributeName: pk, KeyType: HASH }]
+      TimeToLiveSpecification: { AttributeName: expiresAt, Enabled: true }
+
+  # Per-user data. Partition key is always U#<cognito sub>: the tenant boundary.
+  DataTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+        - { AttributeName: seq, AttributeType: N }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      LocalSecondaryIndexes:
+        - IndexName: bySeq
+          KeySchema:
+            - { AttributeName: pk, KeyType: HASH }
+            - { AttributeName: seq, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      TimeToLiveSpecification: { AttributeName: expiresAt, Enabled: true }
+
+  # Append-only security / activity trail. No content, 400-day retention.
+  AuditTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+        - { AttributeName: gsi1pk, AttributeType: S }
+        - { AttributeName: gsi1sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: byDay
+          KeySchema:
+            - { AttributeName: gsi1pk, KeyType: HASH }
+            - { AttributeName: gsi1sk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      TimeToLiveSpecification: { AttributeName: expiresAt, Enabled: true }
+
+  # ---------- accounts ----------
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub ${AWS::StackName}-users
+      DeletionProtection: ACTIVE
+      UsernameAttributes: [email]
+      UsernameConfiguration: { CaseSensitive: false }
+      AutoVerifiedAttributes: [email]
+      MfaConfiguration: "OFF"
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{ Name: verified_email, Priority: 1 }]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+          TemporaryPasswordValidityDays: 3
+      Schema:
+        - { Name: email, Required: true, Mutable: true }
+      EmailConfiguration: { EmailSendingAccount: COGNITO_DEFAULT }
+      LambdaConfig: { CustomMessage: !GetAtt MailFunction.Arn }
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: notchai-api
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits: { AccessToken: minutes, IdToken: minutes, RefreshToken: days }
+
+  # Replaces Cognito's default "your code is 123456" email with a branded verification / reset link to the website.
+  MailFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub ${AWS::StackName}-mail
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: index.handler
+      Timeout: 5
+      MemorySize: 128
+      Role: !GetAtt MailRole.Arn
+      Environment: { Variables: { SITE_URL: !Ref SiteUrl } }
+      Code:
+        ZipFile: |
+          const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+          const page = (title, body, cta, link) => `<!doctype html><html><body style="margin:0;background:#f3f3f0;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#0b0b0c">
+          <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
+          <table width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#fff;border-radius:20px;padding:36px">
+          <tr><td style="font-size:22px;font-weight:700;letter-spacing:-0.02em">NotchAI</td></tr>
+          <tr><td style="padding-top:20px;font-size:26px;font-weight:700;letter-spacing:-0.03em">${esc(title)}</td></tr>
+          <tr><td style="padding-top:12px;font-size:15px;line-height:1.6;color:#4a4a50">${esc(body)}</td></tr>
+          <tr><td style="padding-top:26px"><a href="${link}" style="display:inline-block;background:#2b59ff;color:#fff;text-decoration:none;font-weight:600;padding:13px 24px;border-radius:999px">${esc(cta)}</a></td></tr>
+          <tr><td style="padding-top:22px;font-size:12.5px;line-height:1.6;color:#8a8a90">Or paste this link into your browser:<br><span style="word-break:break-all">${link}</span></td></tr>
+          <tr><td style="padding-top:22px;font-size:12.5px;color:#8a8a90">If you didn't request this, you can safely ignore this email.</td></tr>
+          </table></td></tr></table></body></html>`;
+          exports.handler = async (event) => {
+            const site = process.env.SITE_URL;
+            const email = event.request.userAttributes.email;
+            const q = `email=${encodeURIComponent(email)}&code=${event.request.codeParameter}`;
+            if (event.triggerSource === "CustomMessage_SignUp" || event.triggerSource === "CustomMessage_ResendCode") {
+              const link = `${site}/verify?${q}`;
+              event.response.emailSubject = "Verify your email for NotchAI";
+              event.response.emailMessage = page("Confirm your email", "Welcome! Confirm your email address to finish creating your account. The link works for 24 hours.", "Verify my email", link);
+            } else if (event.triggerSource === "CustomMessage_ForgotPassword") {
+              const link = `${site}/reset?${q}`;
+              event.response.emailSubject = "Reset your NotchAI password";
+              event.response.emailMessage = page("Reset your password", "Someone asked to reset the password for this account. Use the button below to choose a new one. The link works for 1 hour.", "Choose a new password", link);
+            }
+            return event;
+          };
+
+  MailRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }]
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
+
+  MailInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref MailFunction
+      Action: lambda:InvokeFunction
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*
+
+  # ---------- API ----------
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-api
+      RetentionInDays: 30
+
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }]
+      Policies:
+        - PolicyName: notchai-api
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${LogGroup.Arn}:*
+              - Sid: Chat
+                Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/mistral.*
+                  - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*mistral.*
+              - Sid: Voice
+                Effect: Allow
+                Action: transcribe:StartStreamTranscriptionWebSocket
+                Resource: "*"
+              - Sid: Accounts
+                Effect: Allow
+                Action: cognito-idp:AdminDeleteUser
+                Resource: !GetAtt UserPool.Arn
+              - Sid: UserData
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:BatchWriteItem, dynamodb:Query]
+                Resource: [!GetAtt DataTable.Arn, !Sub "${DataTable.Arn}/index/*"]
+              - Sid: Audit
+                Effect: Allow
+                Action: [dynamodb:PutItem, dynamodb:Query]
+                Resource: [!GetAtt AuditTable.Arn, !Sub "${AuditTable.Arn}/index/*"]
+              - Sid: State
+                Effect: Allow
+                Action: [dynamodb:UpdateItem, dynamodb:PutItem, dynamodb:DeleteItem]
+                Resource: !GetAtt RateLimitTable.Arn
+
+  Function:
+    Type: AWS::Lambda::Function
+    DependsOn: LogGroup
+    Properties:
+      FunctionName: !Sub ${AWS::StackName}-api
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: index.handler
+      Role: !GetAtt Role.Arn
+      MemorySize: 512
+      Timeout: 120
+      ReservedConcurrentExecutions: !Ref ReservedConcurrency
+      Code: { S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey }
+      LoggingConfig: { LogGroup: !Ref LogGroup }
+      Environment:
+        Variables:
+          SITE_URL: !Ref SiteUrl
+          COGNITO_USER_POOL_ID: !Ref UserPool
+          COGNITO_CLIENT_ID: !Ref UserPoolClient
+          COGNITO_REGION: !Ref AWS::Region
+          DATA_TABLE: !Ref DataTable
+          AUDIT_TABLE: !Ref AuditTable
+          RATE_LIMIT_TABLE: !Ref RateLimitTable
+          BEDROCK_REGION: us-east-1
+          VOICE_AWS_REGION: us-east-1
+          BEDROCK_MODEL_ID: mistral.mistral-large-3-675b-instruct
+          BEDROCK_FALLBACK_MODEL_ID: mistral.mistral-large-2402-v1:0
+          BEDROCK_FALLBACK_2_MODEL_ID: mistral.mistral-small-2402-v1:0
+
+  Url:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !Ref Function
+      AuthType: NONE # every protected route verifies a Cognito access token inside the function
+      InvokeMode: RESPONSE_STREAM
+      Cors:
+        AllowOrigins: [!Ref SiteUrl, "http://localhost:3000"]
+        AllowMethods: [GET, POST, DELETE]
+        AllowHeaders: [authorization, content-type]
+        MaxAge: 600
+
+  UrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  UrlInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+  # ---------- alarms ----------
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+  AlarmSub:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties: { TopicArn: !Ref AlarmTopic, Protocol: email, Endpoint: !Ref AlarmEmail }
+
+  ErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: API errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref Function }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  ThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Concurrency cap hit (possible abuse or growth)
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions: [{ Name: FunctionName, Value: !Ref Function }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 20
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  InvocationAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Unusual request volume (cost guard)
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions: [{ Name: FunctionName, Value: !Ref Function }]
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 3000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+Outputs:
+  ApiUrl: { Value: !GetAtt Url.FunctionUrl }
+  UserPoolId: { Value: !Ref UserPool }
+  UserPoolClientId: { Value: !Ref UserPoolClient }
+  DataTable: { Value: !Ref DataTable }
+  AuditTable: { Value: !Ref AuditTable }
+  RateLimitTable: { Value: !Ref RateLimitTable }
+  FunctionName: { Value: !Ref Function }

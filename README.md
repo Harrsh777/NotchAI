@@ -1,0 +1,117 @@
+# NotchAI
+
+A Dynamic-Island-style notch for Windows that sits under your webcam: a voice-following teleprompter, an AI copilot (Luma), quick voice notes and now-playing controls. Invisible to screen shares and recordings.
+
+## Run it
+
+```bash
+npm install
+cp .env.example .env.local   # fill in Bedrock + Transcribe credentials
+npm run dev                  # starts the API server and the desktop app
+```
+
+The notch appears at the top-centre of your built-in screen. Hover it, or use the shortcuts:
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+Alt+N` | Open / close the notch |
+| `Ctrl+Alt+P` | Start / stop teleprompter |
+| `Ctrl+Alt+Space` | Pause / resume teleprompter |
+| `Ctrl+Alt+↑ / ↓` | Teleprompter pace |
+| `Ctrl+Alt+A` | Ask Luma by voice (auto-sends when you stop talking) |
+| `Ctrl+Alt+J` | Quick note (dictate) |
+| `Ctrl+Alt+H` | Hide / show NotchAI |
+
+The app can also be driven from the command line, e.g. from a Stream Deck: `NotchAI.exe --command=prompter` (`home`, `prompter`, `prompter-playpause`, `ask`, `note`, `collapse`, `studio`, `hide`, `show`).
+
+Other scripts: `npm run typecheck`, `npm test -w apps/desktop`, `npm run build`, `npm run dist -w apps/desktop` (Windows installer).
+
+## Architecture
+
+```
+apps/server   Node API that holds all AWS credentials (binds to 127.0.0.1)
+  POST /v1/chat                 Bedrock ConverseStream -> SSE, with model fallback chain
+  POST /v1/transcribe/session   SigV4-presigned Amazon Transcribe WebSocket URL (60 s TTL)
+  GET  /health
+
+apps/desktop  Electron app
+  main/       window placement, click-through, capture exclusion, tray, shortcuts, IPC, storage, media
+  preload/    the only API the UI can call (contextIsolation + sandbox)
+  renderer/   notch UI (React + motion) and the Studio window (scripts, notes, settings)
+```
+
+- **Voice:** mic → AudioWorklet (16 kHz PCM) → directly to Amazon Transcribe over a presigned WebSocket. The SDK's HTTP/2 client buffers results until the stream ends in Node, so the WebSocket API is used for real-time partials. AWS keys never reach the app.
+- **Voice follow:** local fuzzy alignment of the last spoken words against the script (`lib/script.ts`), tolerant of mis-hearings, ad-libs and skipped lines.
+- **Bring your own AI:** Settings → AI model lets users connect their own Anthropic Claude, OpenAI, Google Gemini or any OpenAI-compatible key/server (Ollama, LM Studio, Groq, OpenRouter). Keys are encrypted with Windows DPAPI (Electron `safeStorage`), validated before saving, never exposed to the UI, and sent only to that provider directly from the PC (`main/providers.ts`, `main/secrets.ts`).
+- **Chat (built-in):** main process → server → Bedrock. The client token stays in the main process. The server logs request metadata only, never content.
+- **Webcam placement:** Electron's `Display.internal` picks the built-in screen; a per-display offset in Settings lines the notch up with the lens.
+- **Screen-share invisibility:** `setContentProtection` → `WDA_EXCLUDEFROMCAPTURE` (Windows 10 2004+).
+- **Now playing:** `resources/media-helper.ps1` bridges Windows Global System Media Transport Controls (Spotify, browsers, etc.).
+- **Liquid Glass theme:** the notch samples the screen behind it and refracts it in a WebGL shader, with edge lensing, a frosted blur, chromatic dispersion and a specular rim (`notch/LiquidGlass.tsx`). Sampling uses `getDisplayMedia`, which is allowed only for the notch window and only while the notch is excluded from capture. If capture isn't available, the notch falls back to a static frosted look.
+- **"Hey Luma":** opt-in (Settings → “Hey Luma”). `resources/wake-helper.ps1` runs the *offline* Windows speech recognizer (System.Speech), with a wake grammar competing against dictation so ordinary speech doesn't trigger it. Nothing leaves the PC until the phrase is heard (`main/wake.ts`).
+- **Local commands:** these work typed or spoken, with any provider, and skip the AI round trip (`lib/intents.ts`). Examples: "save this", "note that …", "set a timer for 5 minutes", "play lofi beats on Spotify", "pause / next song", "open Calculator", "open my notes". Apps are launched only from existing Start Menu shortcuts or a fixed list of Windows URIs (`main/actions.ts`). It never runs arbitrary commands.
+- **Calendar:** paste a private iCal (.ics) link from Google, Outlook or iCloud in Settings → Calendar (`main/calendar.ts`, `main/ics.ts`).
+  - Links are stored encrypted.
+  - Events are parsed with ical.js, including recurrences, exceptions and time zones, and refresh every 10 minutes.
+  - The next event shows in the notch.
+- **Conversation history:** Luma conversations are saved on the PC (the last 100). Reopening Luma within 30 minutes resumes the last one. Studio → History lets you browse, search, continue or delete them. You can turn saving off in Settings → Privacy.
+- **Data:** scripts, notes, conversations and settings are JSON in `%APPDATA%\NotchAI\data`, written atomically. API keys and calendar links are in `secrets.json`, encrypted with DPAPI. "Delete everything" is in Settings → Privacy.
+
+## Accounts and the hosted backend (AWS)
+
+Everything runs behind an account. People download the app, take a walkthrough, create an account on the website, verify their email through a link, and sign in. Sign-in is a browser hand-off, so the password is only ever typed on the website.
+
+```
+App ──opens──▶ website /login?app=1&challenge=…   (PKCE)
+Website ──POST /v1/auth/login──▶ API ──▶ Cognito
+Website ──redirect──▶ http://127.0.0.1:<port>/callback?code=…   (one-time, 2 min, bound to the challenge)
+App ──POST /v1/auth/token {code, verifier}──▶ tokens (refresh token stored with Windows DPAPI)
+```
+
+- **Website** (`notchbot/`, static export): /signup, /login, /verify, /forgot, /reset. It is published to S3 behind CloudFront (HTTPS, HSTS, CSP, no framing).
+- **Email verification:** Cognito sends a branded email whose button opens `/verify?email=…&code=…` on the website (`MailFunction` in `infra/template.yaml`).
+- **Multi-tenant data:** one DynamoDB table with partition key `U#<user id>`. The user id comes only from the verified access token, never from the request. Scripts, notes, conversations and appearance settings sync per user (last write wins, tombstones for deletes). The desktop keeps a separate folder per account, and API keys and calendar links are scoped per account too.
+- **Audit log:** every sign-up, verification, login (success and failure), app authorization, token issue, sign-out, password reset, chat/voice use, sync, data deletion and account deletion is written to an append-only table (`AuditTable`, 400-day retention). It stores who, what, when, IP and user agent, and never content or secrets. Users can see their own recent activity under Account → Recent security activity.
+- **Abuse limits:** per-user limits for chat, voice and sync, per-IP and per-email limits on sign-up, login and email sending, reserved Lambda concurrency of 25, request-size limits and a 120 s timeout. Sign-up, resend and reset never reveal whether an address is registered.
+- **No stored AWS keys:** Bedrock, Transcribe, Cognito and DynamoDB use the function's IAM role, scoped to just those resources.
+- **Monitoring:** CloudWatch alarms for errors, throttles and unusual volume. Set `NOTCH_ALARM_EMAIL` when deploying to get email alerts.
+- **Account deletion:** Account → Delete account removes the user's cloud data, tenant record and Cognito account after a password check. The audit trail is kept.
+
+Deploy / update (uses your default AWS credentials; idempotent):
+
+```bash
+node infra/deploy.mjs        # Cognito, tables, Lambda, and the website hosting
+node infra/deploy-site.mjs   # build the website and publish it
+```
+
+Override with `NOTCH_AWS_REGION`, `NOTCH_STACK`, `NOTCH_SITE_URL` (custom domain for email links), `NOTCH_DOWNLOAD_URL` (installer link shown on the site).
+
+Tests against the live deployment:
+
+```bash
+node infra/e2e.mjs <apiUrl> <userPoolId>                                        # accounts, PKCE, isolation, sync, audit, deletion
+E2E_API=… E2E_POOL=… E2E_CLIENT=… npx electron apps/desktop/scripts/e2e-desktop.cjs   # real app: sign-in hand-off, sync, sign-out isolation
+E2E_SITE=… E2E_POOL=… npx electron apps/desktop/scripts/e2e-site.cjs                  # live website forms in a headless browser
+```
+
+The desktop app talks to the endpoints in `apps/desktop/src/shared/endpoints.ts`. For local development, run `npm run dev` with `NOTCH_API_URL` and `NOTCH_SITE_URL` set, and `NOTCH_DEV_AUTH=1` on the local server to accept `Bearer dev` as a test user.
+
+## Code signing
+
+`npm run dist -w apps/desktop` signs automatically when credentials are in the environment (see `apps/desktop/electron-builder.config.cjs`). Without them it builds an unsigned installer and prints a warning.
+
+- **Azure Trusted Signing (recommended):**
+  - Set `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_SIGN_ENDPOINT`, `AZURE_SIGN_ACCOUNT`, `AZURE_SIGN_PROFILE` and `AZURE_SIGN_PUBLISHER`.
+  - It needs a verified organisation, or an individual developer account in the US or Canada.
+  - It costs about $10/month.
+- **OV/EV certificate (.pfx):** set `CSC_LINK` (a path, URL or base64) and `CSC_KEY_PASSWORD`. `CSC_PUBLISHER_NAME` is optional.
+
+Signing removes the "unknown publisher" warning. With an OV certificate, SmartScreen can still warn until the app builds up download reputation. EV certificates and Trusted Signing avoid most of that wait.
+
+## Not done yet (planned)
+
+- **Email sending limits:** Cognito's built-in sender allows about 50 emails per day. For launch, verify a sending domain in Amazon SES, request production access, and switch the user pool to SES.
+- **A custom domain** (for example notchbot.com) for the website and API, so links and the installer URL are branded.
+- **Publishing the installer:** `npm run dist -w apps/desktop` builds it, but it is unsigned, and it isn't uploaded or linked from the website yet.
+- A real signing certificate or Trusted Signing account. The build is ready for one.
+- Auto-update (electron-updater), a per-user storage quota, and Meeting mode (live captions and summaries).

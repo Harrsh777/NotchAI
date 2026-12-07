@@ -1,0 +1,57 @@
+// Deploys NotchAI to AWS: the website hosting stack (S3 + CloudFront) and the backend stack
+// (Cognito, DynamoDB, Lambda). Idempotent: run again to ship new code. Uses your default AWS credentials.
+//   NOTCH_SITE_URL   use this origin for email links instead of the CloudFront URL (custom domain)
+//   NOTCH_ALARM_EMAIL subscribe an address to alarm emails
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+
+const REGION = process.env.NOTCH_AWS_REGION ?? "us-east-1";
+const API_STACK = process.env.NOTCH_STACK ?? "notchai-prod";
+const SITE_STACK = `${API_STACK}-site`;
+const env = { ...process.env, AWS_REGION: REGION, AWS_DEFAULT_REGION: REGION, MSYS_NO_PATHCONV: "1" };
+for (const k of ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"]) delete env[k];
+
+const aws = (args, opts = {}) => {
+  try {
+    return execFileSync("aws", args, { env, encoding: "utf8", stdio: ["ignore", "pipe", opts.quiet ? "ignore" : "inherit"] }).trim();
+  } catch (e) {
+    if (opts.allowFail) return null;
+    throw e;
+  }
+};
+const output = (stack, key) =>
+  aws(["cloudformation", "describe-stacks", "--stack-name", stack, "--query", `Stacks[0].Outputs[?OutputKey=='${key}'].OutputValue`, "--output", "text"], { allowFail: true, quiet: true });
+const deploy = (stack, template, params) =>
+  aws(["cloudformation", "deploy", "--stack-name", stack, "--template-file", template, "--capabilities", "CAPABILITY_IAM", "--no-fail-on-empty-changeset", "--parameter-overrides", ...params]);
+
+const account = aws(["sts", "get-caller-identity", "--query", "Account", "--output", "text"]);
+const bucket = `notchai-deploy-${account}-${REGION}`;
+console.log(`Deploying to ${REGION} as account ${account}`);
+
+// 1. Code bucket (private, encrypted).
+if (aws(["s3api", "head-bucket", "--bucket", bucket], { allowFail: true, quiet: true }) === null) {
+  aws(["s3api", "create-bucket", "--bucket", bucket, ...(REGION === "us-east-1" ? [] : ["--create-bucket-configuration", `LocationConstraint=${REGION}`])]);
+  aws(["s3api", "put-public-access-block", "--bucket", bucket, "--public-access-block-configuration", "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"]);
+  aws(["s3api", "put-bucket-encryption", "--bucket", bucket, "--server-side-encryption-configuration", '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}']);
+}
+
+// 2. Bundle + upload the API.
+if (!process.env.NOTCH_SKIP_BUNDLE) execFileSync("npm", ["run", "bundle", "-w", "apps/server"], { stdio: "inherit", shell: true });
+const zip = "apps/server/dist-lambda.zip";
+if (!existsSync(zip)) throw new Error("missing " + zip);
+const key = `api-${Date.now()}.zip`;
+aws(["s3", "cp", zip, `s3://${bucket}/${key}`, "--only-show-errors"]);
+
+// 3. Website hosting (needs the API origin for its CSP; reuse the existing function URL, or a placeholder on the very first run).
+const existingApi = output(API_STACK, "ApiUrl");
+const apiOrigin = (existingApi ?? "https://placeholder.lambda-url.us-east-1.on.aws").replace(/\/+$/, "");
+deploy(SITE_STACK, "infra/site.yaml", [`ApiOrigin=${apiOrigin}`]);
+const siteUrl = (process.env.NOTCH_SITE_URL ?? output(SITE_STACK, "SiteUrl")).replace(/\/+$/, "");
+
+// 4. Backend.
+deploy(API_STACK, "infra/template.yaml", [`CodeBucket=${bucket}`, `CodeKey=${key}`, `SiteUrl=${siteUrl}`, `AlarmEmail=${process.env.NOTCH_ALARM_EMAIL ?? ""}`]);
+const apiUrl = output(API_STACK, "ApiUrl").replace(/\/+$/, "");
+// First run: the site stack was created with a placeholder CSP origin; point it at the real API.
+if (apiUrl !== apiOrigin) deploy(SITE_STACK, "infra/site.yaml", [`ApiOrigin=${apiUrl}`]);
+
+console.log(JSON.stringify({ apiUrl, siteUrl, userPoolId: output(API_STACK, "UserPoolId"), clientId: output(API_STACK, "UserPoolClientId"), siteBucket: output(SITE_STACK, "BucketName"), distributionId: output(SITE_STACK, "DistributionId") }, null, 2));

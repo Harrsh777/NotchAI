@@ -1,0 +1,15 @@
+node_modules/
+dist/
+out/
+release/
+.env
+.env.*
+!.env.example
+*.log
+scratch/
+dist-lambda/
+dist-lambda.zip
+
+e2e*.log
+notchbot/out/
+notchbot/.next/

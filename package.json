@@ -1,0 +1,14 @@
+{
+  "name": "notchai",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev": "concurrently -k -n server,desktop -c magenta,cyan \"npm:dev -w apps/server\" \"npm:dev -w apps/desktop\"",
+    "build": "npm run build -w apps/server && npm run build -w apps/desktop",
+    "typecheck": "npm run typecheck -w apps/server && npm run typecheck -w apps/desktop"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}
