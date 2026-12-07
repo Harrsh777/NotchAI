@@ -115,6 +115,11 @@ function DownloadBody() {
         <a href={SITE.downloadUrl} className="btn btn-volt mt-6 h-12 w-full text-[15px]" rel="noopener">
           <Download size={18} /> Download for Windows
         </a>
+      ) : null}
+      {ready ? (
+        <p className="mt-3 text-center text-xs leading-relaxed text-mute">
+          Beta build. It isn’t code-signed yet, so Windows may show “Windows protected your PC”. Click <b>More info</b>, then <b>Run anyway</b>.
+        </p>
       ) : (
         <div className="mt-6 flex flex-col gap-2">
           <button disabled className="btn btn-primary h-12 w-full cursor-not-allowed text-[15px] opacity-50">

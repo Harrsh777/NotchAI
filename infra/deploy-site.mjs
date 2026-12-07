@@ -24,7 +24,7 @@ execFileSync("npm", ["run", "build"], {
 });
 
 // Hashed assets are immutable; pages revalidate every time so a deploy is visible immediately.
-aws(["s3", "sync", "notchbot/out", `s3://${bucket}`, "--delete", "--only-show-errors", "--exclude", "*.html", "--cache-control", "public,max-age=31536000,immutable"]);
-aws(["s3", "sync", "notchbot/out", `s3://${bucket}`, "--delete", "--only-show-errors", "--exclude", "*", "--include", "*.html", "--cache-control", "no-cache", "--content-type", "text/html; charset=utf-8"]);
+aws(["s3", "sync", "notchbot/out", `s3://${bucket}`, "--delete", "--only-show-errors", "--exclude", "downloads/*", "--exclude", "*.html", "--cache-control", "public,max-age=31536000,immutable"]);
+aws(["s3", "sync", "notchbot/out", `s3://${bucket}`, "--delete", "--only-show-errors", "--exclude", "*", "--exclude", "downloads/*", "--include", "*.html", "--cache-control", "no-cache", "--content-type", "text/html; charset=utf-8"]);
 aws(["cloudfront", "create-invalidation", "--distribution-id", dist, "--paths", "/*", "--query", "Invalidation.Id", "--output", "text"]);
 console.log("Site published:", siteUrl);
