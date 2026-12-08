@@ -71,7 +71,7 @@
   transform-origin: top center;
 }
 
-/* ===== Voice glow ===== */
+/* ===== Voice glow - Premium Crimson ===== */
 
 .inner-glow {
   position: absolute;
@@ -80,13 +80,13 @@
   pointer-events: none;
   opacity: 0;
   background:
-    radial-gradient(60% 90% at 50% 120%, color-mix(in srgb, var(--accent) 85%, transparent), transparent 70%),
-    radial-gradient(90% 60% at 50% 130%, color-mix(in srgb, var(--accent-2) 60%, transparent), transparent 75%);
+    radial-gradient(60% 90% at 50% 120%, rgba(199, 44, 85, 0.85), transparent 70%),
+    radial-gradient(90% 60% at 50% 130%, rgba(240, 90, 126, 0.60), transparent 75%);
   transition: opacity 0.12s linear;
   mix-blend-mode: screen;
 }
 .notch.is-listening .inner-glow {
-  opacity: calc(0.18 + var(--level) * 0.82);
+  opacity: calc(0.20 + var(--level) * 0.80);
 }
 
 .outer-glow {
@@ -95,8 +95,8 @@
   height: 46px;
   transform: translateX(-50%) scaleY(calc(0.6 + var(--level) * 0.6));
   border-radius: 50%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 70%, transparent), transparent);
-  filter: blur(14px);
+  background: radial-gradient(closest-side, rgba(199, 44, 85, 0.75), transparent);
+  filter: blur(16px);
   opacity: 0;
   pointer-events: none;
   z-index: 1;

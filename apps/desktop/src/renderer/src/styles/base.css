@@ -3,26 +3,33 @@
   --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   --mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
 
-  --accent: #ffb547;
-  --accent-2: #ff7a1a;
-  --accent-ink: #1a1203;
-  --text: #f4f4f6;
-  --text-2: rgba(244, 244, 246, 0.62);
-  --text-3: rgba(244, 244, 246, 0.38);
-  --line: rgba(255, 255, 255, 0.08);
-  --line-2: rgba(255, 255, 255, 0.14);
-  --fill: rgba(255, 255, 255, 0.06);
-  --fill-2: rgba(255, 255, 255, 0.1);
-  --fill-3: rgba(255, 255, 255, 0.16);
+  /* Premium Dark Theme - Black × Burgundy × Crimson */
+  --accent: #C72C55;
+  --accent-2: #F05A7E;
+  --accent-ink: #FFFFFF;
+  --text: #F7F3F5;
+  --text-2: rgba(247, 243, 245, 0.68);
+  --text-3: rgba(247, 243, 245, 0.42);
+  --line: rgba(255, 255, 255, 0.09);
+  --line-2: rgba(255, 255, 255, 0.15);
+  --fill: rgba(255, 255, 255, 0.05);
+  --fill-2: rgba(255, 255, 255, 0.08);
+  --fill-3: rgba(255, 255, 255, 0.12);
   --danger: #ff5d5d;
   --ok: #4ade80;
+
+  /* Additional premium colors */
+  --crimson: #C72C55;
+  --crimson-bright: #F05A7E;
+  --burgundy: #110A0E;
+  --wine: #9E1744;
 }
 
+[data-accent="crimson"] { --accent: #C72C55; --accent-2: #F05A7E; --accent-ink: #FFFFFF; }
+[data-accent="rose"] { --accent: #ff9ab3; --accent-2: #f43f5e; --accent-ink: #FFFFFF; }
+[data-accent="violet"] { --accent: #b69cff; --accent-2: #7c5cff; --accent-ink: #FFFFFF; }
+[data-accent="cyan"] { --accent: #6ee7f9; --accent-2: #0ea5e9; --accent-ink: #000000; }
 [data-accent="amber"] { --accent: #ffb547; --accent-2: #ff7a1a; --accent-ink: #1f1300; }
-[data-accent="violet"] { --accent: #b69cff; --accent-2: #7c5cff; --accent-ink: #12082e; }
-[data-accent="cyan"] { --accent: #6ee7f9; --accent-2: #0ea5e9; --accent-ink: #032029; }
-[data-accent="rose"] { --accent: #ff9ab3; --accent-2: #f43f5e; --accent-ink: #2a0610; }
-[data-accent="lime"] { --accent: #c4f36b; --accent-2: #65c728; --accent-ink: #132203; }
 
 * {
   box-sizing: border-box;
@@ -95,11 +102,13 @@ kbd {
   transform: scale(0.97);
 }
 .btn.primary {
-  background: var(--accent);
+  background: linear-gradient(135deg, var(--accent) 0%, var(--wine) 100%);
   color: var(--accent-ink);
+  box-shadow: 0 4px 12px -4px rgba(199, 44, 85, 0.4);
 }
 .btn.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, white);
+  background: linear-gradient(135deg, var(--accent-2) 0%, var(--accent) 100%);
+  box-shadow: 0 6px 16px -4px rgba(199, 44, 85, 0.5);
 }
 .btn.danger {
   background: color-mix(in srgb, var(--danger) 18%, transparent);
