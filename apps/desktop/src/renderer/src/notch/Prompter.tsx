@@ -17,6 +17,7 @@ import type { Script } from "../../../shared/types";
 import { formatDuration, parseScript, ScriptFollower, type Word } from "../lib/script";
 import { Transcriber, type TranscriberState } from "../lib/transcriber";
 import { useNotch, useBus } from "./context";
+import { awardXP } from "./kit";
 
 type Phase = "countdown" | "playing" | "paused" | "done";
 
@@ -55,6 +56,10 @@ function PrompterRun({ script }: { script: Script }) {
   }, [words]);
 
   const [phase, setPhase] = useState<Phase>(p.countdown > 0 ? "countdown" : "playing");
+  // Finishing a read feeds the pet.
+  useEffect(() => {
+    if (phase === "done") awardXP(15);
+  }, [phase]);
   const [count, setCount] = useState(p.countdown);
   const [voiceOn, setVoiceOn] = useState(p.voiceFollow);
   const [voiceState, setVoiceState] = useState<TranscriberState>("idle");

@@ -1,0 +1,343 @@
+/* Studio pages for NotchShare (Shared links) and NotchMail (Email). Scoped to .studio. */
+
+.studio .spin {
+  animation: spin 0.9s linear infinite;
+}
+.studio .link-btn {
+  color: var(--accent-2);
+  font-weight: 600;
+  font-size: 12px;
+  padding: 0 2px;
+}
+.studio .link-btn:hover {
+  text-decoration: underline;
+}
+.studio .ml-connect {
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.studio .ml-connect .ml-provider {
+  background: var(--raised);
+}
+.studio .ml-addbox {
+  margin-top: 12px;
+}
+.studio .ml-waiting,
+.studio .ml-error {
+  background: var(--raised);
+}
+
+.sl-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 56px 24px;
+  text-align: center;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+.sl-empty b {
+  color: var(--text);
+  font-size: 15px;
+}
+.sl-empty span {
+  max-width: 420px;
+}
+.sl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sl-row {
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  transition: border-color 0.15s;
+}
+.sl-row:hover {
+  border-color: var(--line-2);
+}
+.sl-row.ended .sl-name > span:first-child {
+  color: var(--text-2);
+}
+.sl-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+}
+.sl-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sl-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  font-weight: 650;
+  font-size: 14px;
+}
+.sl-name > span:first-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.sl-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 19px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--fill-2);
+  color: var(--text-2);
+}
+.sl-badge.ok {
+  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  color: var(--ok);
+}
+.sl-badge.warn {
+  background: color-mix(in srgb, #f5a524 16%, transparent);
+  color: #f5b44f;
+}
+.sl-badge.bad {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: #ff8d8d;
+}
+.sl-meta {
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sl-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.sl-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.sl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: none;
+  max-width: 330px;
+}
+.sl-foot {
+  display: flex;
+  gap: 6px;
+  padding: 0 16px 12px 66px;
+}
+.studio .btn.danger-text {
+  color: #ff8d8d;
+}
+.sl-confirm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.sl-confirm svg {
+  color: var(--danger);
+  flex: none;
+}
+.sl-confirm span {
+  flex: 1;
+}
+.sl-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 22px;
+  padding: 16px 18px 16px 66px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+.sl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.sl-field > span {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.sl-field em {
+  color: var(--danger);
+  font-size: 11.5px;
+  font-style: normal;
+}
+.sl-field select.text,
+.sl-field input.text {
+  flex: 1;
+  min-width: 0;
+}
+.sl-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.sl-save {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+}
+.sl-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 40px;
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(6px);
+  animation: sl-fade 0.15s ease;
+}
+@keyframes sl-fade {
+  from {
+    opacity: 0;
+  }
+}
+.sl-modal-card {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  max-height: 100%;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  overflow: hidden;
+}
+.sl-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.sl-modal-card img {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+  object-fit: contain;
+}
+.sl-modal-card pre {
+  margin: 0;
+  padding: 18px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: 12.5px/1.6 var(--mono);
+  user-select: text;
+}
+.sl-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* ---- email ---- */
+.ml-accts,
+.ml-hist {
+  display: flex;
+  flex-direction: column;
+}
+.ml-acct,
+.ml-hrow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+}
+.ml-acct + .ml-acct,
+.ml-hrow + .ml-hrow {
+  border-top: 1px solid var(--line);
+}
+.ml-acct-main,
+.ml-hmain {
+  flex: 1;
+  min-width: 0;
+}
+.ml-acct-email,
+.ml-hsub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+  font-size: 13.5px;
+}
+.ml-acct-sub,
+.ml-hmeta {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ml-hmeta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.ml-hmeta.faint {
+  color: var(--text-3);
+  font-size: 11px;
+  font-family: var(--mono);
+}
+.ml-hmeta.bad {
+  color: #ff8d8d;
+  white-space: normal;
+}
+.ml-hrow {
+  align-items: flex-start;
+}
+.ml-hrow > svg {
+  margin-top: 3px;
+}
+.ml-hsubject {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.studio .bill-note {
+  margin-top: 12px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.55;
+}

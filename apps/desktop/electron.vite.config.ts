@@ -14,6 +14,8 @@ function csp(isDev: boolean): Plugin {
     "font-src 'self' data:",
     `connect-src 'self' wss://*.amazonaws.com:8443${isDev ? " ws://localhost:* http://localhost:*" : ""}`,
     "worker-src 'self' blob:",
+    // User-built tiles run in sandboxed iframes served by the notchai-tile: protocol (main/tools/insight.ts), which sets its own CSP.
+    "frame-src notchai-tile:",
     "object-src 'none'",
     "base-uri 'none'",
   ].join("; ");
@@ -27,7 +29,13 @@ export default defineConfig(({ command }) => ({
   main: {
     // Provider SDKs are bundled rather than externalized: @google/genai is ESM-only while the main bundle is CJS,
     // and bundling keeps the packaged app free of node_modules.
-    build: { externalizeDeps: { exclude: ["@anthropic-ai/sdk", "openai", "@google/genai", "ical.js"] }, rollupOptions: { input: { index: resolve(__dirname, "src/main/index.ts") } } },
+    // NotchDrop's processing libraries (sharp, pdf.js, canvas, ONNX Runtime, Tesseract, FFmpeg...) stay external:
+    // they ship native binaries / WASM / data files and are unpacked from the asar (see electron-builder.config.cjs).
+    // drop-worker is NotchDrop's background thread for PDF/Office/ZIP parsing (src/main/drop/worker.ts).
+    build: {
+      externalizeDeps: { exclude: ["@anthropic-ai/sdk", "openai", "@google/genai", "ical.js"] },
+      rollupOptions: { input: { index: resolve(__dirname, "src/main/index.ts"), "drop-worker": resolve(__dirname, "src/main/drop/worker.ts") } },
+    },
   },
   preload: {
     build: { rollupOptions: { input: { index: resolve(__dirname, "src/preload/index.ts") } } },

@@ -1,4 +1,5 @@
 // Types shared by the main process, preload bridge and renderer windows.
+import type { DropSettings } from "./drop";
 
 export type Theme = "midnight" | "graphite" | "glass" | "liquid";
 export type Accent = "amber" | "violet" | "cyan" | "rose" | "lime";
@@ -13,6 +14,42 @@ export interface PrompterSettings {
   countdown: number; // seconds, 0 = off
   width: "compact" | "wide";
 }
+
+/** What the expanded notch shows. Presets fill in `widgets`; touching a widget switches to "custom". */
+export type NotchPreset = "full" | "search" | "clock" | "minimal" | "custom";
+
+export interface NotchWidgets {
+  /** A big "Ask Luma or type a command" bar. */
+  search: boolean;
+  nowPlaying: boolean;
+  calendar: boolean;
+  /** Large date & time. */
+  clock: boolean;
+  /** Teleprompter / Ask Luma / Quick note buttons. */
+  actions: boolean;
+  mirror: boolean;
+  /** "Drop a file here" tile for NotchDrop. */
+  drop: boolean;
+}
+
+export interface LayoutSettings {
+  preset: NotchPreset;
+  widgets: NotchWidgets;
+  searchSize: "regular" | "large";
+  /** Collapsed notch: show the time / date on either side of the camera. */
+  idleClock: boolean;
+  idleDate: boolean;
+  clock24h: boolean;
+  /** Show the Nook / Scripts tab bar. */
+  showTabs: boolean;
+}
+
+export const PRESET_WIDGETS: Record<Exclude<NotchPreset, "custom">, NotchWidgets> = {
+  full: { search: false, nowPlaying: true, calendar: true, clock: false, actions: true, mirror: true, drop: false },
+  search: { search: true, nowPlaying: false, calendar: false, clock: false, actions: false, mirror: false, drop: false },
+  clock: { search: false, nowPlaying: false, calendar: true, clock: true, actions: false, mirror: false, drop: false },
+  minimal: { search: true, nowPlaying: true, calendar: false, clock: false, actions: false, mirror: false, drop: false },
+};
 
 export interface Settings {
   /** null = automatic (built-in laptop screen, where the webcam is). */
@@ -37,6 +74,8 @@ export interface Settings {
   wakeWord: boolean;
   /** The first-run walkthrough has been completed (or skipped) on this PC. */
   tourDone: boolean;
+  layout: LayoutSettings;
+  drop: DropSettings;
 }
 
 // ---------- accounts ----------
@@ -203,6 +242,8 @@ export interface DisplayInfo {
 export interface ChatTurn {
   role: "user" | "assistant";
   text: string;
+  /** Base64-encoded image data with media type (e.g., "data:image/png;base64,...") */
+  image?: string;
 }
 
 export type ChatEvent =
@@ -236,9 +277,10 @@ export type NotchCommand =
   | { type: "ask-continue"; conversationId: string }
   | { type: "wake"; rest?: string }
   | { type: "note" }
+  | { type: "open-tool"; tool: string }
   | { type: "collapse" };
 
-export type StudioSection = "scripts" | "notes" | "history" | "account" | "settings";
+export type StudioSection = "scripts" | "notes" | "history" | "share" | "mail" | "account" | "billing" | "settings" | "help";
 
 export const DEFAULT_SETTINGS: Settings = {
   displayId: null,
@@ -258,6 +300,16 @@ export const DEFAULT_SETTINGS: Settings = {
   saveHistory: true,
   wakeWord: false,
   tourDone: false,
+  layout: {
+    preset: "full",
+    widgets: PRESET_WIDGETS.full,
+    searchSize: "regular",
+    idleClock: false,
+    idleDate: false,
+    clock24h: false,
+    showTabs: true,
+  },
+  drop: { cloudConsent: "ask", outputDir: "", ocrLanguages: "eng", translateTo: "English" },
 };
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : DeepPartial<T[K]>) : T[K] };

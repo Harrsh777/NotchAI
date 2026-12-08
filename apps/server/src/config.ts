@@ -30,6 +30,41 @@ export const config = {
     audit: env.AUDIT_TABLE ?? "",
     /** Rate-limit counters and one-time app sign-in codes (TTL-expired). */
     state: env.RATE_LIMIT_TABLE ?? "",
+    /** NotchShare: files, links and the token index (DynamoDB). Empty = in-memory (local development and tests). */
+    share: env.SHARE_TABLE ?? "",
+    /** NotchMail: connected accounts (encrypted tokens), send history, idempotency keys, OAuth state. */
+    mail: env.MAIL_TABLE ?? "",
+  },
+
+  /** NotchShare: private S3 bucket for file contents; the public pages and links are served by this API. */
+  share: {
+    bucket: env.SHARE_BUCKET ?? "",
+    region: env.SHARE_REGION ?? env.AWS_REGION ?? "us-east-1",
+    /** Public origin for share links and OAuth callbacks (custom domain). Empty = the origin the request arrived on. */
+    publicUrl: (env.PUBLIC_BASE_URL ?? "").replace(/\/+$/, ""),
+    maxFileBytes: Number(env.SHARE_MAX_FILE_BYTES ?? 500 * 1024 * 1024),
+    maxTextBytes: 1024 * 1024,
+    /** Active (not deleted) storage per user. */
+    userQuotaBytes: Number(env.SHARE_USER_QUOTA_BYTES ?? 2 * 1024 * 1024 * 1024),
+    maxActiveShares: Number(env.SHARE_MAX_ACTIVE ?? 500),
+    /** Lifetime of storage URLs behind a download, and behind an inline preview / media player. */
+    downloadUrlSeconds: 60,
+    previewUrlSeconds: 900,
+    /** How long an expired share's file is kept (so the owner can extend it) before deletion. */
+    expiredGraceHours: Number(env.SHARE_EXPIRED_GRACE_HOURS ?? 24),
+    /** An upload that was never completed is abandoned after this many hours. */
+    pendingHours: 24,
+  },
+
+  /** NotchMail: OAuth clients and token encryption. Without client ids the provider is reported as not configured. */
+  mail: {
+    google: { clientId: env.GOOGLE_CLIENT_ID ?? "", clientSecret: env.GOOGLE_CLIENT_SECRET ?? "" },
+    microsoft: { clientId: env.MS_CLIENT_ID ?? "", clientSecret: env.MS_CLIENT_SECRET ?? "", tenant: env.MS_TENANT ?? "common" },
+    /** KMS key for refresh tokens (production). Local development may use MAIL_TOKEN_KEY (base64, 32 bytes). */
+    kmsKeyId: env.MAIL_KMS_KEY_ID ?? "",
+    localKey: env.MAIL_TOKEN_KEY ?? "",
+    stagingPrefix: "mail-staging/",
+    maxAccounts: 5,
   },
 
   bedrock: {
@@ -37,7 +72,11 @@ export const config = {
     models: [env.BEDROCK_MODEL_ID ?? "mistral.mistral-large-3-675b-instruct", env.BEDROCK_FALLBACK_MODEL_ID, env.BEDROCK_FALLBACK_2_MODEL_ID].filter(
       (m): m is string => !!m,
     ),
+    /** Tried first when a request includes a screenshot. */
+    visionModel: env.BEDROCK_VISION_MODEL_ID ?? "us.anthropic.claude-sonnet-5-5",
     maxTokens: Number(env.BEDROCK_MAX_TOKENS ?? 1024),
+    /** Upper bound for NotchDrop document tasks (summaries, translations). */
+    taskMaxTokens: Number(env.BEDROCK_TASK_MAX_TOKENS ?? 6000),
   },
 
   transcribe: {
@@ -47,14 +86,39 @@ export const config = {
     sessionToken: env.VOICE_AWS_SESSION_TOKEN,
   },
 
+  /** Razorpay subscriptions. Billing is "configured" once the keys and at least one Pro plan id are set. */
+  billing: {
+    keyId: env.RAZORPAY_KEY_ID ?? "",
+    keySecret: env.RAZORPAY_KEY_SECRET ?? "",
+    webhookSecret: env.RAZORPAY_WEBHOOK_SECRET ?? "",
+    proMonthlyPlanId: env.RAZORPAY_PRO_MONTHLY_PLAN_ID ?? "",
+    proYearlyPlanId: env.RAZORPAY_PRO_YEARLY_PLAN_ID ?? "",
+    /** Enterprise "Contact sales" link (mailto: or https:). Omitted from the plan list when empty. */
+    salesContact: env.NOTCH_SALES_CONTACT ?? "",
+    /** Limit multipliers for paid plans (chat, NotchDrop tasks, voice). */
+    proMultiplier: Number(env.PRO_LIMIT_MULTIPLIER ?? 5),
+    enterpriseMultiplier: Number(env.ENTERPRISE_LIMIT_MULTIPLIER ?? 20),
+    /** Days a "pending" (failed renewal, retrying) subscription keeps paid limits. */
+    graceDays: Number(env.BILLING_GRACE_DAYS ?? 3),
+  },
+
   /** [per minute, per day] */
   limits: {
     chat: [Number(env.CHAT_PER_MINUTE ?? 20), Number(env.CHAT_PER_DAY ?? 400)],
     voice: [Number(env.VOICE_PER_MINUTE ?? 20), Number(env.VOICE_PER_DAY ?? 600)],
+    task: [Number(env.TASK_PER_MINUTE ?? 40), Number(env.TASK_PER_DAY ?? 1500)],
     sync: [60, 3000],
     login: [10, 200],
     signup: [5, 40],
     mail: [5, 30], // anything that sends an email (resend, forgot)
     token: [20, 300],
+    billing: [5, 30],
+    shareapi: [30, 600], // owner actions (create, update, list)
+    sharepub: [120, 6000], // public page views, per visitor
+    sharemiss: [20, 300], // unknown tokens, per visitor (enumeration guard)
+    sharepw: [6, 40], // password attempts, per visitor and link
+    mailapi: [30, 600],
+    mailsend: [10, 150],
+    mailconn: [10, 60],
   } as Record<string, [number, number]>,
 };

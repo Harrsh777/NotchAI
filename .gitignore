@@ -13,3 +13,7 @@ dist-lambda.zip
 e2e*.log
 notchbot/out/
 notchbot/.next/
+scripts/ui-harness/dist-*/
+scripts/ui-harness/shots*/
+scripts/ui-harness/shots/
+scripts/ui-harness/dist/

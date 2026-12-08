@@ -63,9 +63,13 @@ export const hashId = (s: string) => createHash("sha256").update(s.toLowerCase()
 /**
  * Limits per minute and per day for `who` (a user id or hashed IP/email). Returns a message when over the limit.
  * Fails open if the limiter is unavailable; Lambda reserved concurrency still caps the worst case.
+ * `multiplier` scales both limits for paid plans (see billing.ts planMultiplier).
  */
-export async function checkLimits(kind: string, who: string): Promise<string | null> {
-  const [perMinute, perDay] = config.limits[kind] ?? [30, 1000];
+export async function checkLimits(kind: string, who: string, multiplier = 1): Promise<string | null> {
+  const [baseMinute, baseDay] = config.limits[kind] ?? [30, 1000];
+  const m0 = Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1;
+  const perMinute = Math.round(baseMinute * m0);
+  const perDay = Math.round(baseDay * m0);
   try {
     const key = `${kind}:${who}`;
     const [m, d] = await Promise.all([hit(key, 60), hit(key, 86_400)]);

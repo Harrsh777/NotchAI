@@ -96,6 +96,24 @@ E2E_SITE=… E2E_POOL=… npx electron apps/desktop/scripts/e2e-site.cjs        
 
 The desktop app talks to the endpoints in `apps/desktop/src/shared/endpoints.ts`. For local development, run `npm run dev` with `NOTCH_API_URL` and `NOTCH_SITE_URL` set, and `NOTCH_DEV_AUTH=1` on the local server to accept `Bearer dev` as a test user.
 
+## Billing (Razorpay)
+
+Plans: **Free** (daily limits), **Pro** (monthly or yearly Razorpay subscription; limits × `PRO_LIMIT_MULTIPLIER`, default 5) and **Enterprise** (contact sales; limits × `ENTERPRISE_LIMIT_MULTIPLIER`, default 20). Pro prices are read live from your Razorpay plans and never hard-coded. Card/UPI details are only entered on Razorpay's hosted checkout page; the app just opens the link the server returns.
+
+Server environment (in `.env.local` for local runs; passed to the stack by `npm run deploy` when set, otherwise the stack keeps its current values):
+
+| Variable | |
+|---|---|
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | API keys (Dashboard → Account & Settings → API Keys). Use `rzp_test_…` keys for test mode. |
+| `RAZORPAY_WEBHOOK_SECRET` | Secret you set on the webhook. |
+| `RAZORPAY_PRO_MONTHLY_PLAN_ID`, `RAZORPAY_PRO_YEARLY_PLAN_ID` | `plan_…` ids (either one is enough). |
+| `NOTCH_SALES_CONTACT` | Enterprise contact link (`mailto:…` or `https://…`). |
+| `PRO_LIMIT_MULTIPLIER`, `ENTERPRISE_LIMIT_MULTIPLIER`, `BILLING_GRACE_DAYS` | Optional (defaults 5, 20, 3). |
+
+Razorpay setup: create the Pro plan(s) under **Subscriptions → Plans**, then add a webhook under **Account & Settings → Webhooks** pointing at `<ApiUrl>/v1/billing/webhook` with the `subscription.*` events (authenticated, activated, charged, pending, halted, cancelled, completed, paused, resumed).
+
+Endpoints: `GET /v1/billing`, `POST /v1/billing/subscribe` `{ plan: "pro", interval: "monthly" | "yearly" }` → `{ url }`, `POST /v1/billing/cancel` (paid subscriptions run to the end of the period), and the public `POST /v1/billing/webhook` (HMAC-verified, idempotent). Enterprise is assigned by an operator: put an item `pk = U#<user sub>`, `sk = BILLING` in the data table with attribute `billing = { plan: "enterprise", status: "active", updatedAt: <epoch ms> }`. Tests: `npm test -w apps/server`.
+
 ## Code signing
 
 `npm run dist -w apps/desktop` signs automatically when credentials are in the environment (see `apps/desktop/electron-builder.config.cjs`). Without them it builds an unsigned installer and prints a warning.

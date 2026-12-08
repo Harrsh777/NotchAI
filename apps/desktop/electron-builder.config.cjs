@@ -38,7 +38,29 @@ module.exports = {
   // electron-builder needs an exact version, not the ^range in package.json.
   electronVersion: require("electron/package.json").version,
   directories: { output: "release", buildResources: "resources" },
-  files: ["out/**/*", "package.json"],
+  files: [
+    "out/**/*",
+    "package.json",
+    // ONNX Runtime ships binaries for every OS/GPU; only Windows x64 CPU is needed.
+    "!**/node_modules/onnxruntime-node/bin/napi-v*/{linux,darwin}/**",
+    "!**/node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**",
+    "!**/node_modules/@napi-rs/canvas-*-{linux,darwin,android}*/**",
+    "!**/node_modules/pdfjs-dist/{web,types,legacy/web}/**",
+    "!**/node_modules/pdfjs-dist/**/*.map",
+  ],
+  // Native addons, the FFmpeg binary, WASM/worker scripts and NotchDrop's worker must live on disk, not in the asar.
+  asarUnpack: [
+    "out/main/**",
+    "**/node_modules/sharp/**",
+    "**/node_modules/@img/**",
+    "**/node_modules/ffmpeg-static/**",
+    "**/node_modules/onnxruntime-node/**",
+    "**/node_modules/onnxruntime-common/**",
+    "**/node_modules/@napi-rs/**",
+    "**/node_modules/tesseract.js/**",
+    "**/node_modules/tesseract.js-core/**",
+    "**/node_modules/pdfjs-dist/**",
+  ],
   extraResources: [
     { from: "resources/media-helper.ps1", to: "media-helper.ps1" },
     { from: "resources/wake-helper.ps1", to: "wake-helper.ps1" },

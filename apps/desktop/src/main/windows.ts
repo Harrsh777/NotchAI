@@ -29,9 +29,9 @@ function hardenWebContents(win: BrowserWindow) {
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
-  win.webContents.on("will-navigate", (e, url) => {
-    if (!url.startsWith(process.env.ELECTRON_RENDERER_URL ?? "file://")) e.preventDefault();
-  });
+  // The UI is a single page: in-page navigation isn't used, so any navigation (e.g. a file dropped outside
+  // NotchDrop's drop zone, which Chromium would open) is blocked.
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
 }
 
 // ---------- displays ----------
@@ -103,6 +103,8 @@ export function createNotchWindow(): BrowserWindow {
   // WDA_EXCLUDEFROMCAPTURE on Windows 10 2004+: invisible to screen share, recordings and screenshots.
   notch.setContentProtection(settings.hideFromCapture);
   notch.setIgnoreMouseEvents(true, { forward: true });
+  ignoring = true;
+  watchCursor();
   hardenWebContents(notch);
   positionNotch();
   load(notch, "notch");
@@ -120,6 +122,8 @@ export function createNotchWindow(): BrowserWindow {
     screen.off("display-removed", reposition);
     screen.off("display-metrics-changed", reposition);
     notch = null;
+    if (watchTimer) clearInterval(watchTimer);
+    watchTimer = null;
   });
   return notch;
 }
@@ -128,17 +132,59 @@ export function getNotch() {
   return notch && !notch.isDestroyed() ? notch : null;
 }
 
-export function setNotchInteractive(interactive: boolean) {
+// ---------- click-through + NotchDrop drag detection ----------
+//
+// The window ignores the mouse except over the visible notch. Windows' drag-and-drop never targets a window that
+// ignores the mouse, and no mouse-move events are forwarded during a drag, so the renderer can't notice a file being
+// dragged onto the notch by itself. Instead, the main process watches the cursor and makes the window hit-testable
+// whenever the cursor is over the notch's visible shape (which the renderer reports). Outside that shape the
+// renderer's own preference applies, so clicks still pass through to apps underneath.
+
+let rendererInteractive = false;
+let shape = { width: 200, height: 32 };
+let ignoring = true;
+let watchTimer: NodeJS.Timeout | null = null;
+
+function applyIgnore(ignore: boolean) {
   const win = getNotch();
-  if (!win) return;
-  if (interactive) win.setIgnoreMouseEvents(false);
-  else win.setIgnoreMouseEvents(true, { forward: true });
+  if (!win || ignore === ignoring) return;
+  ignoring = ignore;
+  if (ignore) win.setIgnoreMouseEvents(true, { forward: true });
+  else win.setIgnoreMouseEvents(false);
+}
+
+function overShape() {
+  const win = getNotch();
+  if (!win || notchHidden || !win.isVisible()) return false;
+  const b = win.getBounds();
+  const p = screen.getCursorScreenPoint();
+  // A little extra on each side: the ears and a margin so a fast drag doesn't skip over the shape.
+  const half = shape.width / 2 + 16;
+  const cx = b.x + b.width / 2;
+  return p.x >= cx - half && p.x <= cx + half && p.y >= b.y && p.y <= b.y + shape.height + 10;
+}
+
+function watchCursor() {
+  if (watchTimer) return;
+  watchTimer = setInterval(() => applyIgnore(!(rendererInteractive || overShape())), 80);
+}
+
+export function setNotchShape(rect: { width: number; height: number }) {
+  const w = Number(rect?.width);
+  const h = Number(rect?.height);
+  if (Number.isFinite(w) && Number.isFinite(h)) shape = { width: Math.max(80, Math.min(NOTCH_CANVAS.width, w)), height: Math.max(20, Math.min(NOTCH_CANVAS.height, h)) };
+}
+
+export function setNotchInteractive(interactive: boolean) {
+  rendererInteractive = interactive;
+  applyIgnore(!(interactive || overShape()));
 }
 
 export function focusNotch() {
   const win = getNotch();
   if (!win) return;
-  win.setIgnoreMouseEvents(false);
+  rendererInteractive = true;
+  applyIgnore(false);
   win.focus();
   win.webContents.focus();
 }
@@ -186,10 +232,10 @@ export function openStudio(section: StudioSection = "scripts", extra?: Record<st
     minHeight: 560,
     show: false,
     title: "NotchAI Studio",
-    backgroundColor: "#0b0b0f",
+    backgroundColor: "#0b0b0c",
     icon: join(__dirname, "../../resources/icon.png"),
     titleBarStyle: "hidden",
-    titleBarOverlay: { color: "#0b0b0f", symbolColor: "#e8e8ee", height: 44 },
+    titleBarOverlay: { color: "#0b0b0c", symbolColor: "#a1a1a6", height: 44 },
     autoHideMenuBar: true,
     webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false },
   });

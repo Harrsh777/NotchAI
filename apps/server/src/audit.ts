@@ -14,7 +14,10 @@ export type AuditEvent =
   | "login" | "login_failed" | "login_unverified" | "app_authorized" | "app_token_issued" | "app_token_failed"
   | "token_refresh_failed" | "logout"
   | "password_reset_requested" | "password_reset" | "password_reset_failed"
-  | "chat" | "voice_session" | "sync_push" | "sync_pull" | "data_deleted" | "account_deleted" | "account_delete_failed"
+  | "chat" | "task" | "voice_session" | "sync_push" | "sync_pull" | "data_deleted" | "account_deleted" | "account_delete_failed"
+  | "billing_subscribe" | "billing_cancel" | "billing_webhook"
+  | "share_created" | "share_viewed" | "share_downloaded" | "share_password_failed" | "share_updated" | "share_revoked" | "share_deleted" | "share_cleanup"
+  | "mail_connected" | "mail_disconnected" | "mail_sent" | "mail_failed"
   | "rate_limited" | "unauthorized";
 
 export interface AuditInput {

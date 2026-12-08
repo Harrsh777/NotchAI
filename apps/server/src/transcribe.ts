@@ -39,7 +39,9 @@ export interface TranscribeSession {
   expiresAt: number;
 }
 
-export async function presignTranscribe(languageCode: string, purpose: "dictation" | "prompter"): Promise<TranscribeSession> {
+export type TranscribePurpose = "dictation" | "prompter" | "file";
+
+export async function presignTranscribe(languageCode: string, purpose: TranscribePurpose, speakers = false): Promise<TranscribeSession> {
   const hostname = `transcribestreaming.${config.transcribe.region}.amazonaws.com`;
   const port = 8443;
   const request = new HttpRequest({
@@ -56,6 +58,8 @@ export async function presignTranscribe(languageCode: string, purpose: "dictatio
       // Teleprompter tracking wants the fastest partials; dictation wants the most accurate text.
       "enable-partial-results-stabilization": "true",
       "partial-results-stability": purpose === "prompter" ? "high" : "medium",
+      // NotchDrop file transcription: speaker labels (diarization) when asked for.
+      ...(purpose === "file" && speakers ? { "show-speaker-label": "true" } : {}),
     },
   });
   const signed = await signer.presign(request, { expiresIn: URL_TTL_SECONDS });

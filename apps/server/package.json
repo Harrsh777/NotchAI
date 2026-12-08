@@ -9,30 +9,34 @@
     "build": "tsc -p .",
     "typecheck": "tsc -p . --noEmit",
     "bundle": "node scripts/bundle.mjs",
-    "deploy": "node ../../infra/deploy.mjs"
+    "deploy": "node ../../infra/deploy.mjs",
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.940.0",
-    "@aws-sdk/client-transcribe-streaming": "^3.940.0",
-    "ws": "^8.18.0",
-    "@smithy/signature-v4": "^5.3.0",
-    "@smithy/protocol-http": "^5.3.0",
-    "@smithy/hash-node": "^4.2.0",
-    "@smithy/eventstream-codec": "^4.2.0",
-    "@smithy/util-utf8": "^4.2.0",
-    "@aws-sdk/client-dynamodb": "^3.940.0",
-    "@aws-sdk/client-ssm": "^3.940.0",
-    "@aws-sdk/credential-provider-node": "^3.940.0",
     "@aws-sdk/client-cognito-identity-provider": "^3.940.0",
+    "@aws-sdk/client-dynamodb": "^3.940.0",
+    "@aws-sdk/client-kms": "^3.1186.0",
+    "@aws-sdk/client-s3": "^3.1186.0",
+    "@aws-sdk/client-ssm": "^3.940.0",
+    "@aws-sdk/client-transcribe-streaming": "^3.940.0",
+    "@aws-sdk/credential-provider-node": "^3.940.0",
     "@aws-sdk/lib-dynamodb": "^3.940.0",
-    "aws-jwt-verify": "^5.1.0"
+    "@aws-sdk/s3-request-presigner": "^3.1186.0",
+    "@smithy/eventstream-codec": "^4.2.0",
+    "@smithy/hash-node": "^4.2.0",
+    "@smithy/protocol-http": "^5.3.0",
+    "@smithy/signature-v4": "^5.3.0",
+    "@smithy/util-utf8": "^4.2.0",
+    "aws-jwt-verify": "^5.1.0",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@types/aws-lambda": "^8.10.150",
     "@types/node": "^24.0.0",
     "@types/ws": "^8.5.12",
+    "esbuild": "^0.25.0",
     "tsx": "^4.19.0",
-    "typescript": "~5.9.0",
-    "@types/aws-lambda": "^8.10.150",
-    "esbuild": "^0.25.0"
+    "typescript": "~5.9.0"
   }
 }

@@ -1417,3 +1417,93 @@ input[type="range"] {
   font-size: 12px;
   white-space: nowrap;
 }
+
+/* ===== Notch layout presets ===== */
+
+.setting-row.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.preset {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--fill);
+  text-align: left;
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: box-shadow 0.15s, background 0.15s;
+}
+.preset:hover {
+  background: var(--fill-2);
+}
+.preset.on {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.preset b {
+  font-size: 12.5px;
+}
+.preset small {
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.preset-preview {
+  height: 64px;
+  display: flex;
+  justify-content: center;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+  overflow: hidden;
+}
+.pp-notch {
+  width: 86%;
+  height: 52px;
+  padding: 6px;
+  border-radius: 0 0 12px 12px;
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pp-notch i {
+  display: block;
+  border-radius: 4px;
+  background: var(--fill-3);
+}
+.pp-search {
+  height: 12px;
+  border-radius: 999px !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.pp-row {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+  min-height: 0;
+}
+.pp-art {
+  width: 22px;
+}
+.pp-clock {
+  flex: 1.4;
+  background: color-mix(in srgb, var(--accent) 35%, transparent) !important;
+}
+.pp-cal {
+  flex: 1;
+}
+.pp-actions {
+  flex: 1;
+}
+.pp-mirror {
+  width: 16px;
+  border-radius: 50% !important;
+}

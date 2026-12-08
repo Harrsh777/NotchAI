@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, Copy, History, Mic, NotebookPen, Plus, ScrollText, Sparkles, Square, TriangleAlert, X } from "lucide-react";
+import { ArrowUp, Check, Copy, Eye, EyeOff, History, Mic, NotebookPen, Plus, ScrollText, Sparkles, Square, TriangleAlert, X } from "lucide-react";
 import { PROVIDERS, type ActionResult, type AssistantMode, type ChatTurn, type Conversation } from "../../../shared/types";
 import { parseIntent } from "../lib/intents";
 import { Markdown } from "../lib/markdown";
@@ -41,6 +41,9 @@ export function Copilot() {
   const [draft, setDraft] = useState("");
   const [partial, setPartial] = useState("");
   const [micState, setMicState] = useState<TranscriberState>("idle");
+  const [screenContext, setScreenContext] = useState(false);
+  const screenContextRef = useRef(false);
+  screenContextRef.current = screenContext;
   const mode = settings.assistantMode;
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -108,7 +111,7 @@ export function Copilot() {
   const lastAnswerRef = useRef({ answer: "", question: "" });
 
   const send = useCallback(
-    (raw: string) => {
+    async (raw: string) => {
       const text = raw.trim();
       if (!text) return;
       setDraft("");
@@ -123,17 +126,23 @@ export function Copilot() {
       }
       setNotice(null);
       if (pendingIdRef.current) window.notch.ai.cancel(pendingIdRef.current);
-      const next: ChatTurn[] = [...turnsRef.current, { role: "user", text }];
       const id = uid();
+      pendingIdRef.current = id;
+      setPendingId(id);
+      let image: string | null = null;
+      if (screenContextRef.current) {
+        image = await window.notch.system.captureScreen().catch(() => null);
+        if (pendingIdRef.current !== id) return; // superseded or closed while capturing
+        if (!image) flash("Couldn't capture the screen; sending without it", "error");
+      }
+      const next: ChatTurn[] = [...turnsRef.current, { role: "user", text, ...(image ? { image } : {}) }];
       turnsRef.current = next;
       setTurns(next);
       answerRef.current = "";
       setAnswer("");
-      pendingIdRef.current = id;
-      setPendingId(id);
       window.notch.ai.chat(id, mode, next);
     },
-    [mode, runIntent],
+    [mode, runIntent, flash],
   );
 
   const newChat = () => {
@@ -283,6 +292,7 @@ export function Copilot() {
           {shown.map((t, i) =>
             t.role === "user" ? (
               <div key={i} className="cp-q">
+                {t.image && <Eye size={12} className="cp-q-shot" aria-label="Sent with a screenshot" />}
                 {t.text}
               </div>
             ) : (
@@ -321,7 +331,7 @@ export function Copilot() {
       )}
 
       <form
-        className={`cp-input ${listening ? "listening" : ""}`}
+        className={`cp-input ${listening ? "listening" : ""} ${screenContext ? "has-context" : ""}`}
         onSubmit={(e) => {
           e.preventDefault();
           if (transcriber.current) toggleMic();
@@ -336,6 +346,15 @@ export function Copilot() {
           readOnly={listening}
           spellCheck={false}
         />
+        <button
+          type="button"
+          className={`context-btn ${screenContext ? "on" : ""}`}
+          onClick={() => setScreenContext((v) => !v)}
+          aria-pressed={screenContext}
+          title={screenContext ? "Screen Context on: your screen is captured each time you send" : "Screen Context: let Luma see your screen"}
+        >
+          {screenContext ? <Eye size={15} /> : <EyeOff size={15} />}
+        </button>
         <button type="button" className={`mic-btn ${listening ? "on" : ""}`} onClick={toggleMic} title="Speak (Ctrl+Alt+A)">
           {listening ? <Square size={12} fill="currentColor" /> : <Mic size={15} />}
         </button>

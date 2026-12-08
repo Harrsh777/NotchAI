@@ -7,6 +7,10 @@ import {
   UserRound,
   Bot,
   CalendarDays,
+  CreditCard,
+  Link2,
+  Mail,
+  LifeBuoy,
   History,
   MessageSquareText,
   RefreshCw,
@@ -15,6 +19,7 @@ import {
   Download,
   FileUp,
   Keyboard,
+  LayoutDashboard,
   Mic,
   MonitorSmartphone,
   NotebookPen,
@@ -30,12 +35,19 @@ import {
   TriangleAlert,
   XCircle,
 } from "lucide-react";
+import { OCR_LANGUAGES, TRANSLATE_LANGUAGES, type DropUsageSummary } from "../../../shared/drop";
 import type { AccountUser, Accent, ActivityEvent, AssistantMode, AuthState, Conversation, DisplayInfo, HealthInfo, Note, Script, Settings, StoreSnapshot, StudioSection, Theme, WakeState } from "../../../shared/types";
 import { applyTheme, useAuth, useCalendar, useStore } from "../lib/hooks";
 import { Onboarding } from "./Onboarding";
 import { Markdown } from "../lib/markdown";
 import { formatDuration, wordCount } from "../lib/script";
 import { ProviderSettings } from "./ProviderSettings";
+import { Card, Row, Tile, Toggle, Toaster, initials, toast, type Tone } from "./ui";
+import { BillingPage } from "./Billing";
+import { HelpPage } from "./Help";
+import type { PlanId } from "../../../shared/billing";
+import { SharePage } from "./Share";
+import { MailPage } from "./Mail";
 
 export function Studio() {
   const snap = useStore();
@@ -60,10 +72,26 @@ export function Studio() {
   useEffect(() => {
     if (snap) applyTheme(document.documentElement, snap.settings);
   }, [snap]);
+  const [plan, setPlan] = useState<PlanId>("free");
+  const signedIn = auth?.status === "signed-in";
+  useEffect(() => {
+    if (!signedIn) return;
+    window.notch.billing
+      .status()
+      .then((b) => setPlan(b.plan))
+      .catch(() => {});
+  }, [signedIn]);
 
   if (!snap || !auth) return null;
   // Everything lives behind an account: signed-out users get the walkthrough and then sign-in.
   if (auth.status !== "signed-in") return <Onboarding auth={auth} />;
+  const go = (s: StudioSection, focus?: string) => {
+    setSection(s);
+    setNonce(focus ? { focus } : {});
+  };
+  const nav = (s: StudioSection, label: string, tone: Tone, icon: ReactNode, badge?: number) => (
+    <NavItem key={s} icon={<Tile tone={tone} size={20}>{icon}</Tile>} label={label} on={section === s} onClick={() => go(s)} badge={badge} />
+  );
   return (
     <div className="studio">
       {tour && <Onboarding auth={auth} replay onClose={() => setTour(false)} />}
@@ -71,26 +99,48 @@ export function Studio() {
         <div className="brand">
           <span className="brand-mark" />
           <span>NotchAI</span>
+          {plan !== "free" && <span className="brand-plan">{PLAN_LABEL[plan]}</span>}
         </div>
-        <NavItem icon={<ScrollText size={16} />} label="Scripts" on={section === "scripts"} onClick={() => setSection("scripts")} badge={snap.scripts.length} />
-        <NavItem icon={<NotebookPen size={16} />} label="Notes" on={section === "notes"} onClick={() => setSection("notes")} badge={snap.notes.length} />
-        <NavItem icon={<History size={16} />} label="History" on={section === "history"} onClick={() => setSection("history")} badge={snap.conversations.length} />
-        <NavItem icon={<UserRound size={16} />} label="Account" on={section === "account"} onClick={() => setSection("account")} />
-        <NavItem icon={<Settings2 size={16} />} label="Settings" on={section === "settings"} onClick={() => setSection("settings")} />
+        {nav("scripts", "Scripts", "orange", <ScrollText />, snap.scripts.length)}
+        {nav("notes", "Notes", "yellow", <NotebookPen />, snap.notes.length)}
+        {nav("history", "History", "purple", <History />, snap.conversations.length)}
+        <div className="nav-label">Share &amp; send</div>
+        {nav("share", "Shared links", "teal", <Link2 />)}
+        {nav("mail", "Email", "blue", <Mail />)}
+        <div className="nav-label">General</div>
+        {nav("account", "Account", "blue", <UserRound />)}
+        {nav("billing", "Billing", "green", <CreditCard />)}
+        {nav("settings", "Settings", "gray", <Settings2 />)}
+        {nav("help", "Help", "indigo", <LifeBuoy />)}
         <div className="sidebar-foot">
           <ServerBadge />
+          <button className="user-foot" onClick={() => go("account")} title={auth.user.email}>
+            <span className="avatar">{initials(auth.user.email)}</span>
+            <span className="user-meta">
+              <span className="user-name">{auth.user.email.split("@")[0]}</span>
+              <span className="user-plan">{PLAN_LABEL[plan]} plan</span>
+            </span>
+          </button>
         </div>
       </aside>
       <main className="main">
+        {section !== "scripts" && section !== "help" && <div className="titlebar-drag" />}
         {section === "scripts" && <ScriptsPage snap={snap} startNew={!!nonce.new} onConsumed={() => setNonce({})} />}
         {section === "notes" && <NotesPage notes={snap.notes} />}
         {section === "history" && <HistoryPage conversations={snap.conversations} saving={snap.settings.saveHistory} />}
-        {section === "account" && <AccountPage auth={auth} onTour={() => setTour(true)} />}
+        {section === "share" && <SharePage />}
+        {section === "mail" && <MailPage />}
+        {section === "account" && <AccountPage auth={auth} onTour={() => setTour(true)} onBilling={() => go("billing")} plan={plan} />}
+        {section === "billing" && <BillingPage onPlan={setPlan} />}
         {section === "settings" && <SettingsPage settings={snap.settings} welcome={!!nonce.welcome} focus={nonce.focus} />}
+        {section === "help" && <HelpPage topic={nonce.focus} onOpen={go} />}
       </main>
+      <Toaster />
     </div>
   );
 }
+
+const PLAN_LABEL: Record<PlanId, string> = { free: "Free", pro: "Pro", enterprise: "Enterprise" };
 
 function NavItem({ icon, label, on, onClick, badge }: { icon: ReactNode; label: string; on: boolean; onClick(): void; badge?: number }) {
   return (
@@ -145,19 +195,20 @@ function ScriptsPage({ snap, startNew, onConsumed }: { snap: StoreSnapshot; star
   const importFile = async (file: File) => {
     const text = await file.text();
     await create(file.name.replace(/\.(txt|md|markdown)$/i, ""), text);
+    toast(`Imported “${file.name}”`);
   };
 
   return (
     <div className="split">
       <section className="list-pane">
         <header className="pane-head">
-          <h1>Scripts</h1>
+          <h2>Scripts</h2>
           <div className="row">
             <button className="icon-btn" title="Import .txt / .md" onClick={() => fileRef.current?.click()}>
               <FileUp size={16} />
             </button>
-            <button className="btn primary sm" onClick={() => create()}>
-              <Plus size={14} /> New
+            <button className="icon-btn" title="New script" onClick={() => create()}>
+              <Plus size={17} />
             </button>
           </div>
           <input
@@ -174,34 +225,74 @@ function ScriptsPage({ snap, startNew, onConsumed }: { snap: StoreSnapshot; star
         </header>
         <label className="search">
           <Search size={14} />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search scripts" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" />
         </label>
         <div className="list">
-          {list.map((s) => (
-            <button key={s.id} className={`list-item ${s.id === selected ? "on" : ""}`} onClick={() => setSelected(s.id)}>
-              <span className="li-title">{s.title || "Untitled script"}</span>
-              <span className="li-meta">
-                {wordCount(s.body)} words · {new Date(s.updatedAt).toLocaleDateString()}
-              </span>
-            </button>
-          ))}
-          {!list.length && <div className="empty-hint">{query ? "No matches." : "No scripts yet. Create one or paste from the notch."}</div>}
+          {list.map((s) => {
+            const words = wordCount(s.body);
+            return (
+              <button key={s.id} className={`list-item ${s.id === selected ? "on" : ""}`} onClick={() => setSelected(s.id)}>
+                <span className="li-title">{s.title || "Untitled script"}</span>
+                <span className="li-meta">
+                  {words} words · {formatDuration((words / snap.settings.prompter.wpm) * 60)} · {relativeDate(s.updatedAt)}
+                </span>
+              </button>
+            );
+          })}
+          {!list.length && <div className="empty-hint">{query ? "No matches." : "No scripts yet. Create one with +, import a .txt or .md file, or paste from the notch."}</div>}
         </div>
       </section>
       <section className="editor-pane">
-        {current ? <ScriptEditor key={current.id} script={current} pace={snap.settings.prompter.wpm} /> : <EmptyState />}
+        {current ? (
+          <ScriptEditor key={current.id} script={current} pace={snap.settings.prompter.wpm} />
+        ) : (
+          <>
+            <div className="doc-top" />
+            <EmptyState />
+          </>
+        )}
       </section>
     </div>
   );
 }
 
+function relativeDate(at: number) {
+  const days = Math.floor((Date.now() - at) / 86_400_000);
+  if (days <= 0) return new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (days === 1) return "Yesterday";
+  if (days < 7) return new Date(at).toLocaleDateString(undefined, { weekday: "long" });
+  return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
 function EmptyState() {
   return (
     <div className="empty-state">
-      <ScrollText size={34} />
+      <Tile tone="orange" size={44}>
+        <ScrollText />
+      </Tile>
       <h2>Write once, read naturally</h2>
       <p>Your script appears right under your webcam, so you keep eye contact while you read.</p>
     </div>
+  );
+}
+
+const PACES = [120, 140, 160];
+const KEY_WORDS = /\b(Ctrl|Alt|Shift|Win|Esc|Enter|Tab|Space)\b/g;
+
+/** Read-only rendering of a script the way the teleprompter treats it: paragraphs, **highlights** and key names. */
+function ScriptBody({ text }: { text: string }) {
+  const paragraphs = text.split(/\n\s*\n/);
+  const inline = (line: string, key: string) =>
+    line.split(/(\*\*[^*]+\*\*)/g).map((part, i) => {
+      if (/^\*\*[^*]+\*\*$/.test(part)) return <strong key={`${key}-${i}`}>{part.slice(2, -2)}</strong>;
+      return part.split(KEY_WORDS).map((seg, j) => (j % 2 ? <kbd key={`${key}-${i}-${j}`}>{seg}</kbd> : seg));
+    });
+  return (
+    <>
+      {paragraphs.map((p, i) => (
+        <p key={i}>{inline(p.trim(), String(i))}</p>
+      ))}
+    </>
   );
 }
 
@@ -209,7 +300,9 @@ function ScriptEditor({ script, pace }: { script: Script; pace: number }) {
   const [title, setTitle] = useState(script.title);
   const [body, setBody] = useState(script.body);
   const [saved, setSaved] = useState(true);
+  const [editing, setEditing] = useState(!script.body.trim());
   const timer = useRef<number | undefined>(undefined);
+  const area = useRef<HTMLTextAreaElement>(null);
 
   const queueSave = (patch: Partial<Script>) => {
     setSaved(false);
@@ -219,13 +312,19 @@ function ScriptEditor({ script, pace }: { script: Script; pace: number }) {
       setSaved(true);
     }, 400);
   };
-  // Flush pending edits when switching scripts or closing.
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
     },
     [],
   );
+  // Grow the textarea with its content so the page scrolls, not the field.
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [body, editing]);
 
   const words = wordCount(body);
   const present = async () => {
@@ -233,51 +332,83 @@ function ScriptEditor({ script, pace }: { script: Script; pace: number }) {
     await window.notch.store.upsertScript({ id: script.id, title, body });
     await window.notch.store.updateSettings({ activeScriptId: script.id });
     window.notch.notch.present(script.id);
+    toast("Starting the teleprompter in the notch");
   };
   const remove = async () => {
-    if (confirm(`Delete “${title || "Untitled script"}”?`)) await window.notch.store.deleteScript(script.id);
+    if (confirm(`Delete “${title || "Untitled script"}”?`)) {
+      await window.notch.store.deleteScript(script.id);
+      toast("Script deleted");
+    }
   };
 
   return (
-    <div className="editor">
-      <header className="editor-head">
-        <input
-          className="title-input"
-          value={title}
-          placeholder="Untitled script"
-          onChange={(e) => {
-            setTitle(e.target.value);
-            queueSave({ title: e.target.value, body });
-          }}
-        />
-        <div className="row">
-          <span className={`save-state ${saved ? "" : "saving"}`}>{saved ? "Saved" : "Saving…"}</span>
-          <button className="icon-btn" title="Delete script" onClick={remove}>
-            <Trash2 size={16} />
-          </button>
-          <button className="btn primary" onClick={present} disabled={!body.trim()}>
-            <Play size={14} fill="currentColor" /> Present
-          </button>
-        </div>
+    <>
+      <header className="doc-top">
+        <span className="save-state">{saved ? "Saved" : "Saving…"}</span>
+        <button className="icon-btn" title="Delete script" onClick={remove}>
+          <Trash2 size={16} />
+        </button>
+        <button className="btn primary" onClick={present} disabled={!body.trim()}>
+          <Play size={13} fill="currentColor" /> Present
+        </button>
       </header>
-      <div className="editor-meta">
-        <span>{words} words</span>
-        <span>≈ {formatDuration((words / pace) * 60)} at {pace} wpm</span>
-        <span className="tip">
-          Tip: wrap words in <code>**double asterisks**</code> to highlight them while you read.
-        </span>
+      <div className="doc-scroll">
+        <article className="doc">
+          <input
+            className="doc-title"
+            value={title}
+            placeholder="Untitled script"
+            onChange={(e) => {
+              setTitle(e.target.value);
+              queueSave({ title: e.target.value, body });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                setEditing(true);
+              }
+            }}
+          />
+          <div className="doc-meta">
+            <span>{words} words</span>
+            <span className="dot-sep" />
+            <span>
+              ≈ {formatDuration((words / pace) * 60)} at {pace} wpm
+            </span>
+            <div className="segmented" title="Reading pace without voice follow">
+              {PACES.map((p) => (
+                <button key={p} className={pace === p ? "on" : ""} onClick={() => window.notch.store.updateSettings({ prompter: { wpm: p } })}>
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+          {editing ? (
+            <textarea
+              ref={area}
+              className="doc-edit"
+              value={body}
+              autoFocus
+              placeholder={"Start writing, or paste your script here…\n\nLeave a blank line between paragraphs."}
+              onChange={(e) => {
+                setBody(e.target.value);
+                queueSave({ title, body: e.target.value });
+              }}
+              onBlur={() => body.trim() && setEditing(false)}
+              onKeyDown={(e) => e.key === "Escape" && body.trim() && setEditing(false)}
+              spellCheck
+            />
+          ) : (
+            <div className="doc-body" onClick={() => setEditing(true)} title="Click to edit">
+              <ScriptBody text={body} />
+            </div>
+          )}
+          <div className="doc-hint">
+            Wrap words in <code>**double asterisks**</code> to highlight them while you read. Click the text to edit · Esc to preview.
+          </div>
+        </article>
       </div>
-      <textarea
-        className="script-area"
-        value={body}
-        placeholder={"Start writing, or paste your script here…\n\nLeave a blank line between paragraphs."}
-        onChange={(e) => {
-          setBody(e.target.value);
-          queueSave({ title, body: e.target.value });
-        }}
-        spellCheck
-      />
-    </div>
+    </>
   );
 }
 
@@ -287,7 +418,7 @@ function NotesPage({ notes }: { notes: Note[] }) {
   const [query, setQuery] = useState("");
   const list = notes.filter((n) => !query || n.text.toLowerCase().includes(query.toLowerCase()));
   return (
-    <div className="page">
+    <div className="page wide">
       <header className="page-head">
         <div>
           <h1>Notes</h1>
@@ -314,7 +445,7 @@ function NotesPage({ notes }: { notes: Note[] }) {
                   {new Date(n.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
                 </span>
                 <span className="row">
-                  <button className="icon-btn" title="Copy" onClick={() => window.notch.system.writeClipboard(n.text)}>
+                  <button className="icon-btn" title="Copy" onClick={() => { window.notch.system.writeClipboard(n.text); toast("Copied to clipboard"); }}>
                     <Copy size={14} />
                   </button>
                   <button className="icon-btn" title="Delete" onClick={() => window.notch.store.deleteNote(n.id)}>
@@ -327,7 +458,9 @@ function NotesPage({ notes }: { notes: Note[] }) {
         </div>
       ) : (
         <div className="empty-state">
-          <NotebookPen size={34} />
+          <Tile tone="yellow" size={44}>
+            <NotebookPen />
+          </Tile>
           <h2>{query ? "No matching notes" : "No notes yet"}</h2>
           <p>Press Ctrl + Alt + J anywhere and just start talking.</p>
         </div>
@@ -419,7 +552,7 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
         </div>
       )}
 
-      <Card icon={<MonitorSmartphone size={16} />} title="Notch & camera">
+      <Card icon={<MonitorSmartphone />} tone="graphite" title="Notch & camera">
         <Row label="Screen" hint="The notch sits on the screen with your webcam. Automatic picks your laptop's built-in display.">
           <select value={s.displayId ?? "auto"} onChange={(e) => update({ displayId: e.target.value === "auto" ? null : Number(e.target.value) })}>
             <option value="auto">Automatic (built-in screen)</option>
@@ -446,7 +579,7 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
         </Row>
       </Card>
 
-      <Card icon={<Shield size={16} />} title="Privacy">
+      <Card icon={<Shield />} tone="blue" title="Privacy">
         <Row label="Hide from screen share & recordings" hint="Teams, Zoom, Meet, OBS and screenshots won't see the notch. Only you will.">
           <Toggle on={s.hideFromCapture} onChange={(v) => update({ hideFromCapture: v })} />
         </Row>
@@ -468,7 +601,7 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
         </Row>
       </Card>
 
-      <Card icon={<Palette size={16} />} title="Appearance">
+      <Card icon={<Palette />} tone="purple" title="Appearance">
         <Row
           label="Theme"
           hint={
@@ -502,7 +635,11 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
         </Row>
       </Card>
 
-      <Card icon={<ScrollText size={16} />} title="Teleprompter">
+      <Card id="layout" icon={<LayoutDashboard />} tone="mint" title="Notch layout">
+        <LayoutSettings s={s} />
+      </Card>
+
+      <Card icon={<ScrollText />} tone="orange" title="Teleprompter">
         <Row label="Voice follow" hint="Scrolls as you speak, waits when you pause, catches up if you skip ahead.">
           <Toggle on={s.prompter.voiceFollow} onChange={(v) => update({ prompter: { voiceFollow: v } })} />
         </Row>
@@ -550,11 +687,15 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
         </Row>
       </Card>
 
-      <Card icon={<Sparkles size={16} />} title="AI model">
+      <Card id="ai" icon={<Sparkles />} tone="indigo" title="AI model">
         <ProviderSettings settings={s} />
       </Card>
 
-      <Card icon={<AudioLines size={16} />} title="“Hey Luma”">
+      <Card id="notchdrop" icon={<FileUp />} tone="teal" title="NotchDrop">
+        <DropSettingsPanel s={s} />
+      </Card>
+
+      <Card id="wake" icon={<AudioLines />} tone="pink" title="“Hey Luma”">
         <Row
           label="Listen for “Hey Luma”"
           hint="Uses Windows' built-in offline speech recognition. Listening happens entirely on this PC; nothing is sent anywhere until you say the wake phrase. Try “Hey Luma, set a timer for 10 minutes”."
@@ -580,13 +721,11 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
         </Row>
       </Card>
 
-      <div id="calendar">
-        <Card icon={<CalendarDays size={16} />} title="Calendar">
-          <CalendarSettings />
-        </Card>
-      </div>
+      <Card id="calendar" icon={<CalendarDays />} tone="red" title="Calendar">
+        <CalendarSettings />
+      </Card>
 
-      <Card icon={<Bot size={16} />} title="Voice & AI">
+      <Card icon={<Bot />} tone="green" title="Voice & AI">
         <Row label="Spoken language">
           <select value={s.language} onChange={(e) => update({ language: e.target.value })}>
             {LANGUAGES.map(([code, label]) => (
@@ -624,7 +763,7 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
         </Row>
       </Card>
 
-      <Card icon={<Keyboard size={16} />} title="Keyboard shortcuts">
+      <Card id="shortcuts" icon={<Keyboard />} tone="gray" title="Keyboard shortcuts">
         <div className="shortcuts">
           {shortcuts.map((k) => (
             <div key={k.accelerator} className="shortcut">
@@ -649,7 +788,7 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
         </div>
       </Card>
 
-      <Card icon={<Settings2 size={16} />} title="General">
+      <Card icon={<Settings2 />} tone="gray" title="General">
         <Row label="Launch at login" hint="Start NotchAI quietly in the tray when you sign in to Windows.">
           <Toggle on={s.launchAtLogin} onChange={(v) => update({ launchAtLogin: v })} />
         </Row>
@@ -658,32 +797,111 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
   );
 }
 
-function Card({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return (
-    <section className="card">
-      <h2 className="card-title">
-        {icon}
-        {title}
-      </h2>
-      <div className="card-body">{children}</div>
-    </section>
-  );
-}
+// ======================= Notch layout =======================
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+function LayoutSettings({ s }: { s: Settings }) {
+  const update = window.notch.store.updateSettings;
+  const L = s.layout;
   return (
-    <div className="setting-row">
-      <div className="setting-label">
-        <span>{label}</span>
-        {hint && <small>{hint}</small>}
+    <>
+      <div className="setting-row stacked">
+        <div className="setting-label">
+          <span>Tiles</span>
+          <small>The open notch is a swipeable board of tiles: teleprompter, weather, reminders, timer, clipboard, search and more. Scroll or use the dots to change page; build your own from the “+” tile.</small>
+        </div>
       </div>
-      <div className="setting-control">{children}</div>
-    </div>
+      <Row label="Time in the closed notch" hint="Shows the time beside the camera when nothing else is playing.">
+        <Toggle on={L.idleClock} onChange={(v) => update({ layout: { idleClock: v } })} />
+      </Row>
+      <Row label="Date in the closed notch">
+        <Toggle on={L.idleDate} onChange={(v) => update({ layout: { idleDate: v } })} />
+      </Row>
+      <Row label="24-hour clock">
+        <Toggle on={L.clock24h} onChange={(v) => update({ layout: { clock24h: v } })} />
+      </Row>
+    </>
   );
 }
 
-function Toggle({ on, onChange }: { on: boolean; onChange(v: boolean): void }) {
-  return <button role="switch" aria-checked={on} className={`toggle ${on ? "on" : ""}`} onClick={() => onChange(!on)} />;
+// ======================= NotchDrop =======================
+
+function DropSettingsPanel({ s }: { s: Settings }) {
+  const update = window.notch.store.updateSettings;
+  const [dir, setDir] = useState("");
+  const [usage, setUsage] = useState<DropUsageSummary | null>(null);
+  const [cleared, setCleared] = useState<string | null>(null);
+  useEffect(() => {
+    void window.notch.drop.outputDir().then(setDir);
+    void window.notch.drop.usage().then(setUsage);
+  }, [s.drop.outputDir]);
+  const ocrChoices = [...OCR_LANGUAGES, { value: "eng+hin", label: "English + Hindi" }];
+  return (
+    <>
+      <Row label="How it works" hint="Drag any file onto the notch (or open the notch and choose one). NotchDrop identifies it and offers actions: convert, compress, OCR, summarise, translate, transcribe, extract, ask AI.">
+        <span className="pill-note">
+          <FileUp size={12} /> Drag onto the notch
+        </span>
+      </Row>
+      <Row label="Save files to" hint={dir}>
+        <div className="row">
+          <button className="btn sm" onClick={() => void window.notch.drop.openOutputDir()}>
+            Open
+          </button>
+          <button className="btn sm" onClick={() => void window.notch.drop.chooseFolder("output")}>
+            Change…
+          </button>
+          {s.drop.outputDir && (
+            <button className="btn sm" onClick={() => update({ drop: { outputDir: "" } })}>
+              Reset
+            </button>
+          )}
+        </div>
+      </Row>
+      <Row
+        label="Ask before using the cloud"
+        hint="Images, PDF text extraction, OCR, conversions, ZIP and background removal run on this PC. Summaries, translation, Q&A and transcription send the file's text or audio to the AI model / Amazon Transcribe — NotchDrop asks first unless you turn this off."
+      >
+        <Toggle on={s.drop.cloudConsent === "ask"} onChange={(v) => update({ drop: { cloudConsent: v ? "ask" : "always" } })} />
+      </Row>
+      <Row label="OCR language" hint="Language of text in images and scanned PDFs. Language data downloads once on first use.">
+        <select value={s.drop.ocrLanguages} onChange={(e) => update({ drop: { ocrLanguages: e.target.value } })}>
+          {ocrChoices.map((l) => (
+            <option key={l.value} value={l.value}>
+              {l.label}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Translate to" hint="Default target language for translations.">
+        <select value={s.drop.translateTo} onChange={(e) => update({ drop: { translateTo: e.target.value } })}>
+          {TRANSLATE_LANGUAGES.map((l) => (
+            <option key={l.value} value={l.value}>
+              {l.label}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="AI usage this month" hint="NotchDrop requests and tokens on this PC. Counts only; no content is kept.">
+        <span className="status">
+          {usage ? `${usage.requests} requests · ${(usage.inputTokens + usage.outputTokens).toLocaleString()} tokens` : "…"}
+        </span>
+      </Row>
+      <Row label="Temporary files" hint="Working files are deleted after every job. Clear anything left over (e.g. after a crash) and close open document chats.">
+        <div className="row">
+          <button
+            className="btn sm"
+            onClick={async () => {
+              const freed = await window.notch.drop.clearTemp();
+              setCleared(freed > 0 ? `Freed ${(freed / 1024 / 1024).toFixed(1)} MB` : "Nothing to clear");
+            }}
+          >
+            <Trash2 size={13} /> Clear
+          </button>
+          {cleared && <span className="status ok">{cleared}</span>}
+        </div>
+      </Row>
+    </>
+  );
 }
 
 // ======================= Calendar =======================
@@ -773,7 +991,7 @@ function HistoryPage({ conversations, saving }: { conversations: Conversation[];
   const list = conversations.filter((c) => !q || c.title.toLowerCase().includes(q) || c.turns.some((t) => t.text.toLowerCase().includes(q)));
   const current = list.find((c) => c.id === openId) ?? list[0];
   return (
-    <div className="page">
+    <div className="page wide">
       <header className="page-head">
         <div>
           <h1>History</h1>
@@ -838,7 +1056,9 @@ function HistoryPage({ conversations, saving }: { conversations: Conversation[];
         </div>
       ) : (
         <div className="empty-state">
-          <History size={34} />
+          <Tile tone="purple" size={44}>
+            <History />
+          </Tile>
           <h2>{query ? "No matching conversations" : "No conversations yet"}</h2>
           <p>Ask Luma something with Ctrl + Alt + A. It'll show up here.</p>
         </div>
@@ -867,7 +1087,7 @@ const EVENT_LABEL: Record<string, string> = {
   rate_limited: "Rate limited",
 };
 
-function AccountPage({ auth, onTour }: { auth: Extract<AuthState, { status: "signed-in" }>; onTour: () => void }) {
+function AccountPage({ auth, onTour, onBilling, plan }: { auth: Extract<AuthState, { status: "signed-in" }>; onTour: () => void; onBilling: () => void; plan: PlanId }) {
   const user: AccountUser = auth.user;
   const [events, setEvents] = useState<ActivityEvent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -899,7 +1119,22 @@ function AccountPage({ auth, onTour }: { auth: Extract<AuthState, { status: "sig
         </div>
       </header>
 
-      <Card icon={<Cloud size={16} />} title="Your data">
+      <div className="s-group bill-current">
+        <span className="avatar" style={{ width: 44, height: 44, fontSize: 15 }}>
+          {initials(user.email)}
+        </span>
+        <div>
+          <h3>{user.email}</h3>
+          <p>{PLAN_LABEL[plan]} plan</p>
+        </div>
+        <div className="row">
+          <button className="btn" onClick={onBilling}>
+            <CreditCard size={14} /> {plan === "free" ? "Upgrade" : "Manage plan"}
+          </button>
+        </div>
+      </div>
+
+      <Card icon={<Cloud />} tone="blue" title="Your data">
         <Row label="Cloud sync" hint="Scripts, notes, conversations and appearance settings are saved to your account and follow you to any PC. API keys and calendar links stay on this PC.">
           <div className="row">
             <span className={`status ${sync.state === "idle" ? "ok" : sync.state === "error" ? "bad" : ""}`}>
@@ -922,7 +1157,7 @@ function AccountPage({ auth, onTour }: { auth: Extract<AuthState, { status: "sig
         </Row>
       </Card>
 
-      <Card icon={<ShieldCheck size={16} />} title="Recent security activity">
+      <Card icon={<ShieldCheck />} tone="green" title="Recent security activity">
         {error && <span className="status bad">{error}</span>}
         {!events && !error && <span className="muted">Loading…</span>}
         {events && !events.length && <span className="muted">Nothing yet.</span>}
@@ -942,7 +1177,7 @@ function AccountPage({ auth, onTour }: { auth: Extract<AuthState, { status: "sig
         <small className="muted">If you see something you don't recognise, change your password from the sign-in page.</small>
       </Card>
 
-      <Card icon={<Trash2 size={16} />} title="Delete account">
+      <Card icon={<Trash2 />} tone="red" title="Delete account">
         <Row label="Delete my account and data" hint="Permanently removes your account and everything saved to it, on all devices. This can't be undone.">
           {!confirming ? (
             <button className="btn danger" onClick={() => setConfirming(true)}>

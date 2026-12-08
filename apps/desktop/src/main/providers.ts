@@ -26,13 +26,20 @@ function normalizeTurns(turns: ChatTurn[]): ChatTurn[] {
   const out: ChatTurn[] = [];
   for (const t of turns) {
     const text = t.text.trim();
-    if (!text) continue;
+    if (!text && !t.image) continue;
     const last = out[out.length - 1];
-    if (last && last.role === t.role) last.text += `\n\n${text}`;
-    else out.push({ role: t.role, text });
+    if (last && last.role === t.role) {
+      last.text = [last.text, text].filter(Boolean).join("\n\n");
+      if (t.image) last.image = t.image;
+    } else out.push({ role: t.role, text, ...(t.image ? { image: t.image } : {}) });
   }
   while (out.length && out[0].role !== "user") out.shift();
   return out;
+}
+
+function splitDataUrl(url: string) {
+  const m = /^data:(image\/(?:png|jpeg|gif|webp));base64,(.+)$/.exec(url);
+  return m ? { mediaType: m[1] as "image/png" | "image/jpeg" | "image/gif" | "image/webp", data: m[2] } : null;
 }
 
 // ---------- Anthropic ----------
@@ -49,7 +56,17 @@ async function streamAnthropic(o: StreamOptions) {
       model: o.model,
       max_tokens: 8000,
       system: o.system,
-      messages: normalizeTurns(o.turns).map((t) => ({ role: t.role, content: t.text })),
+      messages: normalizeTurns(o.turns).map((t) => {
+        const img = t.image ? splitDataUrl(t.image) : null;
+        if (!img) return { role: t.role, content: t.text };
+        return {
+          role: t.role,
+          content: [
+            { type: "image" as const, source: { type: "base64" as const, media_type: img.mediaType, data: img.data } },
+            ...(t.text ? [{ type: "text" as const, text: t.text }] : []),
+          ],
+        };
+      }),
       // Short notch answers: low effort keeps latency down. Thinking stays adaptive (the default).
       ...(supportsEffort(o.model) ? { output_config: { effort: "low" as const } } : {}),
       // If the model declines on safety grounds, let the API retry on a fallback model in the same call.
@@ -80,7 +97,14 @@ async function streamOpenAI(o: StreamOptions) {
     {
       model: o.model,
       stream: true,
-      messages: [{ role: "system", content: o.system }, ...normalizeTurns(o.turns).map((t) => ({ role: t.role, content: t.text }))],
+      messages: [
+        { role: "system", content: o.system },
+        ...normalizeTurns(o.turns).map((t): OpenAI.Chat.ChatCompletionMessageParam =>
+          t.role === "user" && t.image
+            ? { role: "user", content: [{ type: "image_url", image_url: { url: t.image } }, ...(t.text ? [{ type: "text" as const, text: t.text }] : [])] }
+            : { role: t.role, content: t.text },
+        ),
+      ],
     },
     { signal: o.signal },
   );
@@ -96,7 +120,13 @@ async function streamGemini(o: StreamOptions) {
   const ai = new GoogleGenAI({ apiKey: o.apiKey ?? undefined });
   const res = await ai.models.generateContentStream({
     model: o.model,
-    contents: normalizeTurns(o.turns).map((t) => ({ role: t.role === "assistant" ? "model" : "user", parts: [{ text: t.text }] })),
+    contents: normalizeTurns(o.turns).map((t) => {
+      const img = t.image ? splitDataUrl(t.image) : null;
+      return {
+        role: t.role === "assistant" ? "model" : "user",
+        parts: [...(img ? [{ inlineData: { mimeType: img.mediaType, data: img.data } }] : []), ...(t.text ? [{ text: t.text }] : [])],
+      };
+    }),
     config: { systemInstruction: o.system, abortSignal: o.signal },
   });
   for await (const chunk of res) {

@@ -1,4 +1,5 @@
-export const MAX_BODY_BYTES = 256 * 1024;
+// Room for one downscaled screenshot (Screen Context); stays under Lambda's 6 MB request limit.
+export const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
 export interface Request {
   method: string;

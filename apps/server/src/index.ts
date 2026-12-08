@@ -2,8 +2,15 @@
 import { createServer } from "node:http";
 import { config } from "./config.js";
 import { handle, MAX_BODY_BYTES } from "./app.js";
+import { localStore } from "./storage.js";
+import { sweep } from "./cleanup.js";
 
-const server = createServer(async (req, res) => {
+export const server = createServer(async (req, res) => {
+  // Local development only: the signed-URL endpoint that stands in for S3 (binary bodies, streamed to disk).
+  if ((req.url ?? "").startsWith("/_dev/obj?")) {
+    const store = localStore();
+    if (store) return void (await store.serve(req, res));
+  }
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -45,3 +52,6 @@ server.listen(config.port, config.host, () => {
   console.log(`[notchai] bedrock models: ${config.bedrock.models.join(" -> ")} (${config.bedrock.region})`);
   console.log(`[notchai] transcribe region: ${config.transcribe.region}`);
 });
+
+// Local development: run the storage lifecycle worker (on AWS it is an hourly EventBridge schedule).
+setInterval(() => void sweep().catch((e) => console.error("[notchai] cleanup failed", (e as Error).message)), 10 * 60_000).unref();

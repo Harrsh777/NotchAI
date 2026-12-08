@@ -6,6 +6,8 @@ import { doc } from "./db.js";
 import { HttpError, json, parseBody, type Request, type Sink } from "./http.js";
 import { checkLimits } from "./security.js";
 import { me, verifyPassword } from "./auth.js";
+import { deleteAllForUser as deleteShares } from "./share.js";
+import { deleteAllForUser as deleteMail } from "./mail.js";
 
 /**
  * Per-user cloud data. Every item lives under the partition key `U#<cognito sub>`, and the sub always comes
@@ -129,7 +131,7 @@ async function wipeUserData(sub: string) {
       new QueryCommand({ TableName: table, KeyConditionExpression: "pk = :pk", ExpressionAttributeValues: { ":pk": pk(sub) }, ProjectionExpression: "pk, sk", ExclusiveStartKey: key }),
     );
     key = page.LastEvaluatedKey;
-    const items = (page.Items ?? []).filter((i) => i.sk !== "PROFILE" && i.sk !== "META");
+    const items = (page.Items ?? []).filter((i) => i.sk !== "PROFILE" && i.sk !== "META" && i.sk !== "BILLING");
     for (let i = 0; i < items.length; i += 25) {
       await doc.send(
         new BatchWriteCommand({ RequestItems: { [table]: items.slice(i, i + 25).map((it) => ({ DeleteRequest: { Key: { pk: it.pk, sk: it.sk } } })) } }),
@@ -156,6 +158,9 @@ export async function deleteAccount(req: Request, sink: Sink, sub: string, acces
     return json(sink, 401, { error: "That password isn't correct." });
   }
   await wipeUserData(sub);
+  // Shared files and connected mailboxes go with the account: stored objects, link tokens and OAuth grants.
+  await deleteShares(sub).catch((e) => console.error(JSON.stringify({ route: "account-delete", part: "share", error: e?.name })));
+  await deleteMail(sub).catch((e) => console.error(JSON.stringify({ route: "account-delete", part: "mail", error: e?.name })));
   await doc.send(new DeleteCommand({ TableName: requireTable(), Key: { pk: pk(sub), sk: "PROFILE" } }));
   await doc.send(new DeleteCommand({ TableName: requireTable(), Key: { pk: pk(sub), sk: "META" } }));
   await cognito.send(new AdminDeleteUserCommand({ UserPoolId: config.cognito.userPoolId, Username: sub }));

@@ -10,6 +10,24 @@ Parameters:
     Description: Public origin of the website (no trailing slash). Verification and reset links point here.
   AlarmEmail: { Type: String, Default: "" }
   ReservedConcurrency: { Type: Number, Default: 25 }
+  # Billing (Razorpay). Leave empty to run without paid plans. Secrets are NoEcho (hidden in the console / API).
+  RazorpayKeyId: { Type: String, Default: "", NoEcho: true }
+  RazorpayKeySecret: { Type: String, Default: "", NoEcho: true }
+  RazorpayWebhookSecret: { Type: String, Default: "", NoEcho: true }
+  RazorpayProMonthlyPlanId: { Type: String, Default: "" }
+  RazorpayProYearlyPlanId: { Type: String, Default: "" }
+  SalesContact: { Type: String, Default: "", Description: "Enterprise contact link shown in the app (mailto: or https:)" }
+  # NotchShare / NotchMail. Leave the OAuth values empty to run without email sending; sharing needs no extra values.
+  PublicBaseUrl:
+    Type: String
+    Default: ""
+    Description: "Origin for share links and OAuth callbacks, e.g. https://share.notchai.com (custom domain in front of the function URL). Empty = the function URL itself."
+  GoogleClientId: { Type: String, Default: "" }
+  GoogleClientSecret: { Type: String, Default: "", NoEcho: true }
+  MicrosoftClientId: { Type: String, Default: "" }
+  MicrosoftClientSecret: { Type: String, Default: "", NoEcho: true }
+  ShareMaxFileMb: { Type: Number, Default: 500 }
+  ShareUserQuotaMb: { Type: Number, Default: 2048 }
 
 Conditions:
   HasEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
@@ -48,6 +66,95 @@ Resources:
             - { AttributeName: seq, KeyType: RANGE }
           Projection: { ProjectionType: ALL }
       TimeToLiveSpecification: { AttributeName: expiresAt, Enabled: true }
+
+  # ---------- NotchShare / NotchMail ----------
+  # File contents for shared links, and short-lived staging for email attachments. Private, encrypted, TLS only.
+  ShareBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 } }]
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+      LifecycleConfiguration:
+        Rules:
+          - { Id: abort-partial-uploads, Status: Enabled, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } }
+          # Backstop: attachment staging copies are deleted after sending; anything left is removed within a day.
+          - { Id: expire-mail-staging, Status: Enabled, Prefix: mail-staging/, ExpirationInDays: 1 }
+
+  ShareBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ShareBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt ShareBucket.Arn, !Sub "${ShareBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
+  # Share files and links, plus the token index (token hash -> link). The "byDue" index drives the cleanup worker.
+  ShareTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+        - { AttributeName: gsi1pk, AttributeType: S }
+        - { AttributeName: gsi1sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: byDue
+          KeySchema:
+            - { AttributeName: gsi1pk, KeyType: HASH }
+            - { AttributeName: gsi1sk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+
+  # Connected mailboxes (refresh tokens encrypted with MailKey), send history, idempotency keys, OAuth state.
+  MailTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: expiresAt, Enabled: true }
+
+  # Encrypts email-provider refresh tokens. The key never leaves KMS.
+  MailKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: NotchAI mail OAuth token encryption
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountAdmin
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root" }
+            Action: "kms:*"
+            Resource: "*"
 
   # Append-only security / activity trail. No content, 400-day retention.
   AuditTable:
@@ -200,6 +307,9 @@ Resources:
                 Resource:
                   - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/mistral.*
                   - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*mistral.*
+                  # Screen Context (screenshots) uses Claude Sonnet 5.5 via the US cross-region inference profile.
+                  - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.claude-sonnet-5-5*
+                  - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/us.anthropic.claude-sonnet-5-5*
               - Sid: Voice
                 Effect: Allow
                 Action: transcribe:StartStreamTranscriptionWebSocket
@@ -216,6 +326,18 @@ Resources:
                 Effect: Allow
                 Action: [dynamodb:PutItem, dynamodb:Query]
                 Resource: [!GetAtt AuditTable.Arn, !Sub "${AuditTable.Arn}/index/*"]
+              - Sid: ShareFiles
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub "${ShareBucket.Arn}/*"
+              - Sid: ShareMailData
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query]
+                Resource: [!GetAtt ShareTable.Arn, !Sub "${ShareTable.Arn}/index/*", !GetAtt MailTable.Arn]
+              - Sid: MailTokenKey
+                Effect: Allow
+                Action: [kms:Encrypt, kms:Decrypt]
+                Resource: !GetAtt MailKey.Arn
               - Sid: State
                 Effect: Allow
                 Action: [dynamodb:UpdateItem, dynamodb:PutItem, dynamodb:DeleteItem]
@@ -230,7 +352,7 @@ Resources:
       Architectures: [arm64]
       Handler: index.handler
       Role: !GetAtt Role.Arn
-      MemorySize: 512
+      MemorySize: 1024 # attachments up to 25 MB are assembled in memory
       Timeout: 120
       ReservedConcurrentExecutions: !Ref ReservedConcurrency
       Code: { S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey }
@@ -249,6 +371,25 @@ Resources:
           BEDROCK_MODEL_ID: mistral.mistral-large-3-675b-instruct
           BEDROCK_FALLBACK_MODEL_ID: mistral.mistral-large-2402-v1:0
           BEDROCK_FALLBACK_2_MODEL_ID: mistral.mistral-small-2402-v1:0
+          BEDROCK_VISION_MODEL_ID: us.anthropic.claude-sonnet-5-5
+          RAZORPAY_KEY_ID: !Ref RazorpayKeyId
+          RAZORPAY_KEY_SECRET: !Ref RazorpayKeySecret
+          RAZORPAY_WEBHOOK_SECRET: !Ref RazorpayWebhookSecret
+          RAZORPAY_PRO_MONTHLY_PLAN_ID: !Ref RazorpayProMonthlyPlanId
+          RAZORPAY_PRO_YEARLY_PLAN_ID: !Ref RazorpayProYearlyPlanId
+          NOTCH_SALES_CONTACT: !Ref SalesContact
+          PUBLIC_BASE_URL: !Ref PublicBaseUrl
+          SHARE_BUCKET: !Ref ShareBucket
+          SHARE_REGION: !Ref AWS::Region
+          SHARE_TABLE: !Ref ShareTable
+          MAIL_TABLE: !Ref MailTable
+          MAIL_KMS_KEY_ID: !GetAtt MailKey.Arn
+          SHARE_MAX_FILE_BYTES: !Sub "${ShareMaxFileMb}000000"
+          SHARE_USER_QUOTA_BYTES: !Sub "${ShareUserQuotaMb}000000"
+          GOOGLE_CLIENT_ID: !Ref GoogleClientId
+          GOOGLE_CLIENT_SECRET: !Ref GoogleClientSecret
+          MS_CLIENT_ID: !Ref MicrosoftClientId
+          MS_CLIENT_SECRET: !Ref MicrosoftClientSecret
 
   Url:
     Type: AWS::Lambda::Url
@@ -258,7 +399,7 @@ Resources:
       InvokeMode: RESPONSE_STREAM
       Cors:
         AllowOrigins: [!Ref SiteUrl, "http://localhost:3000"]
-        AllowMethods: [GET, POST, DELETE]
+        AllowMethods: [GET, POST, PATCH, DELETE]
         AllowHeaders: [authorization, content-type]
         MaxAge: 600
 
@@ -277,6 +418,23 @@ Resources:
       Action: lambda:InvokeFunction
       Principal: "*"
       InvokedViaFunctionUrl: true
+
+  # ---------- storage lifecycle ----------
+  # Hourly: expire links, delete files nobody needs any more, remove abandoned uploads (see apps/server/src/cleanup.ts).
+  CleanupRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: NotchShare cleanup worker
+      ScheduleExpression: rate(1 hour)
+      State: ENABLED
+      Targets: [{ Id: cleanup, Arn: !GetAtt Function.Arn }]
+  CleanupPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt CleanupRule.Arn
 
   # ---------- alarms ----------
   AlarmTopic:
@@ -337,3 +495,7 @@ Outputs:
   AuditTable: { Value: !Ref AuditTable }
   RateLimitTable: { Value: !Ref RateLimitTable }
   FunctionName: { Value: !Ref Function }
+  ShareBucket: { Value: !Ref ShareBucket }
+  ShareTable: { Value: !Ref ShareTable }
+  MailTable: { Value: !Ref MailTable }
+  MailKeyArn: { Value: !GetAtt MailKey.Arn }

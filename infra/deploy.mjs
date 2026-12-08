@@ -49,7 +49,25 @@ deploy(SITE_STACK, "infra/site.yaml", [`ApiOrigin=${apiOrigin}`]);
 const siteUrl = (process.env.NOTCH_SITE_URL ?? output(SITE_STACK, "SiteUrl")).replace(/\/+$/, "");
 
 // 4. Backend.
-deploy(API_STACK, "infra/template.yaml", [`CodeBucket=${bucket}`, `CodeKey=${key}`, `SiteUrl=${siteUrl}`, `AlarmEmail=${process.env.NOTCH_ALARM_EMAIL ?? ""}`]);
+// Billing: only values that are set are passed, so a deploy without them keeps what the stack already has.
+const BILLING_PARAMS = {
+  RazorpayKeyId: "RAZORPAY_KEY_ID",
+  RazorpayKeySecret: "RAZORPAY_KEY_SECRET",
+  RazorpayWebhookSecret: "RAZORPAY_WEBHOOK_SECRET",
+  RazorpayProMonthlyPlanId: "RAZORPAY_PRO_MONTHLY_PLAN_ID",
+  RazorpayProYearlyPlanId: "RAZORPAY_PRO_YEARLY_PLAN_ID",
+  SalesContact: "NOTCH_SALES_CONTACT",
+  // NotchShare / NotchMail
+  PublicBaseUrl: "NOTCH_PUBLIC_BASE_URL",
+  GoogleClientId: "GOOGLE_CLIENT_ID",
+  GoogleClientSecret: "GOOGLE_CLIENT_SECRET",
+  MicrosoftClientId: "MS_CLIENT_ID",
+  MicrosoftClientSecret: "MS_CLIENT_SECRET",
+  ShareMaxFileMb: "SHARE_MAX_FILE_MB",
+  ShareUserQuotaMb: "SHARE_USER_QUOTA_MB",
+};
+const billingParams = Object.entries(BILLING_PARAMS).flatMap(([param, name]) => (process.env[name] ? [`${param}=${process.env[name]}`] : []));
+deploy(API_STACK, "infra/template.yaml", [`CodeBucket=${bucket}`, `CodeKey=${key}`, `SiteUrl=${siteUrl}`, `AlarmEmail=${process.env.NOTCH_ALARM_EMAIL ?? ""}`, ...billingParams]);
 const apiUrl = output(API_STACK, "ApiUrl").replace(/\/+$/, "");
 // First run: the site stack was created with a placeholder CSP origin; point it at the real API.
 if (apiUrl !== apiOrigin) deploy(SITE_STACK, "infra/site.yaml", [`ApiOrigin=${apiUrl}`]);

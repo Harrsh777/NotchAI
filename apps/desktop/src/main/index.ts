@@ -18,6 +18,7 @@ import {
   sendNotchCommand,
   setNotchInteractive,
   setNotchVisible,
+  setNotchShape,
 } from "./windows";
 import { getMediaState, mediaCommand, onMedia, startMedia, stopMedia } from "./media";
 import { cancelChat, connectProvider, health, providerModels, startChat, transcribeSession } from "./api";
@@ -27,6 +28,11 @@ import { initSync, syncNow } from "./sync";
 import { addFeed, getCalendar, onCalendar, removeFeed, startCalendar, stopCalendar, syncCalendars } from "./calendar";
 import { configureWake, getWakeStatus, onWakeStatus, setWakeEnabled, stopWake } from "./wake";
 import { media as mediaAction, openApp, playOnSpotify } from "./actions";
+import { captureActiveScreen } from "./screenshot";
+import { cancelSubscription, getBilling, openExternal, subscribe as subscribeBilling } from "./billing";
+import { initDrop, registerDropIpc } from "./drop";
+import { registerToolIpc, toolShortcuts } from "./tools";
+import { registerShareMailIpc } from "./share/ipc";
 import type { AssistantMode, ChatTurn, Conversation, DeepPartial, NotchCommand, ProviderId, Settings, StudioSection } from "../shared/types";
 
 const BYOK = new Set<ProviderId>(["anthropic", "openai", "gemini", "custom"]);
@@ -84,6 +90,10 @@ const SHORTCUTS: { accelerator: string; label: string; run: () => void }[] = [
   { accelerator: "Control+Alt+Down", label: "Teleprompter slower", run: () => sendNotchCommand({ type: "prompter-speed", delta: -10 }) },
   { accelerator: "Control+Alt+A", label: "Ask AI (voice)", run: () => sendNotchCommand({ type: "ask" }) },
   { accelerator: "Control+Alt+J", label: "Quick note (dictate)", run: () => sendNotchCommand({ type: "note" }) },
+  { accelerator: "Control+Alt+F", label: "Search files, folders and tools", run: () => sendNotchCommand({ type: "open-tool", tool: "search" }) },
+  ...toolShortcuts,
+  { accelerator: "Control+Alt+F", label: "Search files, folders and tools", run: () => sendNotchCommand({ type: "open-tool", tool: "search" }) },
+  ...toolShortcuts,
   { accelerator: "Control+Alt+H", label: "Hide / show NotchAI", run: () => setNotchVisible(!isNotchVisible()) },
 ];
 const shortcutStatus: { accelerator: string; label: string; registered: boolean }[] = [];
@@ -202,6 +212,7 @@ function on<A extends unknown[]>(channel: string, fn: (e: IpcMainEvent, ...args:
 }
 
 const str = (v: unknown, max = 200_000) => (typeof v === "string" ? v.slice(0, max) : "");
+const MAX_IMAGE_CHARS = 4_000_000;
 
 function registerIpc() {
   handle("store:snapshot", () => store().snapshot());
@@ -273,6 +284,7 @@ function registerIpc() {
   handle("shortcuts:list", () => shortcutStatus);
   handle("clipboard:read", async () => (await clipboard.readText()).slice(0, 200_000));
   handle("clipboard:write", (_e, text: string) => clipboard.writeText(str(text)));
+  handle("screenshot:capture", () => captureActiveScreen());
 
   on("notch:interactive", (_e, v: boolean) => setNotchInteractive(!!v));
   on("notch:focus", () => focusNotch());
@@ -290,9 +302,11 @@ function registerIpc() {
   handle("server:health", () => health());
   handle("transcribe:session", (_e, purpose: "dictation" | "prompter") => transcribeSession(purpose === "prompter" ? "prompter" : "dictation"));
   on("chat:start", (e, id: string, mode: AssistantMode, messages: ChatTurn[]) => {
-    const turns = Array.isArray(messages)
-      ? messages.filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, text: str(m.text, 12_000) }))
-      : [];
+    const valid = Array.isArray(messages) ? messages.filter((m) => m && (m.role === "user" || m.role === "assistant")) : [];
+    // Only the most recent screenshot is sent; earlier ones would just inflate every follow-up.
+    let lastImage = -1;
+    valid.forEach((m, i) => typeof m.image === "string" && m.image.startsWith("data:image/") && m.image.length <= MAX_IMAGE_CHARS && (lastImage = i));
+    const turns: ChatTurn[] = valid.map((m, i) => ({ role: m.role, text: str(m.text, 12_000), ...(i === lastImage ? { image: m.image } : {}) }));
     void startChat(e.sender, str(id, 64), mode, turns);
   });
   on("chat:cancel", (_e, id: string) => cancelChat(str(id, 64)));
@@ -318,7 +332,20 @@ function registerIpc() {
     return a ? mediaAction(a) : { ok: false, message: "Unknown media action." };
   });
 
+  handle("billing:status", () => getBilling());
+  handle("billing:subscribe", (_e, interval: unknown) => subscribeBilling(interval === "yearly" ? "yearly" : "monthly"));
+  handle("billing:cancel", () => cancelSubscription());
+  handle("system:open-external", (_e, url: string) => openExternal(str(url, 2000)));
+
   handle("wake:status", () => getWakeStatus());
+  on("notch:shape", (_e, rect: { width: number; height: number }) => setNotchShape(rect));
+
+  // NotchDrop: drag-and-drop file assistant.
+  registerDropIpc(handle, on);
+  // NotchShare (links) and NotchMail (email).
+  registerShareMailIpc(handle, on);
+  // Notch tiles (weather, reminders, capture, search...).
+  registerToolIpc(handle, on);
 }
 
 // ---------- app lifecycle ----------
@@ -352,6 +379,7 @@ app.whenReady().then(async () => {
   );
 
   migrateLegacyKeys();
+  initDrop();
   initSync();
   let wasSigningIn = false;
   onAuth((s) => {

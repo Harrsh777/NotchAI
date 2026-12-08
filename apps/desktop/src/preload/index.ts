@@ -1,4 +1,10 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
+import type { BillingInterval, BillingStatus } from "../shared/billing";
+import type {
+  MailAccount, MailAssistAction, MailConnectEvent, MailDraftText, MailHistoryItem, MailInfo, MailOutcome, MailProvider, MailSendProgress, MailSendRequest,
+  ShareCreateRequest, ShareItem, ShareOptions, ShareOutcome, SharePreview, ShareProgress,
+} from "../shared/share";
+import type { ActionDef, AskEvent, DropFile, DropJobRequest, DropUsageSummary, JobProgress, JobResult } from "../shared/drop";
 import type {
   ActionResult,
   ActivityEvent,
@@ -25,6 +31,7 @@ import type {
   WakeState,
 } from "../shared/types";
 
+type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 type Rect = { x: number; y: number; width: number; height: number };
 export type NotchGeometry = { display: Rect; window: Rect };
 
@@ -56,6 +63,8 @@ const api = {
   notch: {
     setInteractive: (v: boolean) => ipcRenderer.send("notch:interactive", v),
     focus: () => ipcRenderer.send("notch:focus"),
+    /** Size of the visible notch shape, so the main process can make it a drop target while files are dragged. */
+    shape: (width: number, height: number) => ipcRenderer.send("notch:shape", { width, height }),
     present: (scriptId: string) => ipcRenderer.send("notch:present", scriptId),
     geometry: (): Promise<NotchGeometry> => ipcRenderer.invoke("notch:geometry"),
     onGeometry: (cb: (g: NotchGeometry) => void) => subscribe("notch:geometry", cb),
@@ -70,6 +79,9 @@ const api = {
     shortcuts: (): Promise<{ accelerator: string; label: string; registered: boolean }[]> => ipcRenderer.invoke("shortcuts:list"),
     readClipboard: (): Promise<string> => ipcRenderer.invoke("clipboard:read"),
     writeClipboard: (text: string): Promise<void> => ipcRenderer.invoke("clipboard:write", text),
+    captureScreen: (): Promise<string | null> => ipcRenderer.invoke("screenshot:capture"),
+    /** Opens an https: (or mailto:) link in the default browser / mail app. Resolves false for anything else. */
+    openExternal: (url: string): Promise<boolean> => ipcRenderer.invoke("system:open-external", url),
   },
   media: {
     state: (): Promise<MediaState> => ipcRenderer.invoke("media:state"),
@@ -88,6 +100,12 @@ const api = {
     deleteAccount: (password: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke("account:delete", password),
     syncNow: (): Promise<void> => ipcRenderer.invoke("account:sync-now"),
   },
+  billing: {
+    status: (): Promise<BillingStatus> => ipcRenderer.invoke("billing:status"),
+    /** Opens Razorpay checkout in the browser. Call status() again when the window regains focus. */
+    subscribe: (interval: BillingInterval): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke("billing:subscribe", interval),
+    cancel: (): Promise<BillingStatus> => ipcRenderer.invoke("billing:cancel"),
+  },
   calendar: {
     get: (): Promise<CalendarSnapshot> => ipcRenderer.invoke("calendar:get"),
     add: (url: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke("calendar:add", url),
@@ -103,6 +121,89 @@ const api = {
   wake: {
     status: (): Promise<WakeState> => ipcRenderer.invoke("wake:status"),
     onChange: (cb: (s: WakeState) => void) => subscribe("wake:changed", cb),
+  },
+  drop: {
+    /** Paths of dropped File objects (Electron no longer exposes File.path to pages). */
+    register: (files: File[]): Promise<{ files: DropFile[]; actions: ActionDef[] }> => {
+      const paths = files.map((f) => {
+        try {
+          return webUtils.getPathForFile(f);
+        } catch {
+          return "";
+        }
+      });
+      return ipcRenderer.invoke("drop:register", paths.filter(Boolean));
+    },
+    registerText: (text: string): Promise<{ files: DropFile[]; actions: ActionDef[] }> => ipcRenderer.invoke("drop:register-text", text),
+    actions: (fileIds: string[]): Promise<ActionDef[]> => ipcRenderer.invoke("drop:actions", fileIds),
+    run: (req: DropJobRequest & { consent?: boolean }): Promise<{ jobId: string } | { error: string }> => ipcRenderer.invoke("drop:run", req),
+    cancel: (jobId: string) => ipcRenderer.send("drop:cancel", jobId),
+    onProgress: (cb: (p: JobProgress) => void) => subscribe("drop:progress", cb),
+    onResult: (cb: (r: JobResult) => void) => subscribe("drop:result", cb),
+    open: (path: string): Promise<boolean> => ipcRenderer.invoke("drop:open", path),
+    show: (path: string): Promise<boolean> => ipcRenderer.invoke("drop:show", path),
+    saveAs: (path: string): Promise<string | null> => ipcRenderer.invoke("drop:save-as", path),
+    saveText: (text: string, name: string, format: "txt" | "md" | "docx" | "srt"): Promise<string | null> => ipcRenderer.invoke("drop:save-text", text, name, format),
+    copy: (text: string): Promise<void> => ipcRenderer.invoke("drop:copy", text),
+    chooseFolder: (purpose: "output" | "extract"): Promise<string | null> => ipcRenderer.invoke("drop:choose-folder", purpose),
+    openOutputDir: (): Promise<boolean> => ipcRenderer.invoke("drop:open-output-dir"),
+    outputDir: (): Promise<string> => ipcRenderer.invoke("drop:output-dir"),
+    provider: (): Promise<string> => ipcRenderer.invoke("drop:provider"),
+    ask: (sessionId: string, askId: string, question: string, history: { role: "user" | "assistant"; text: string }[]) =>
+      ipcRenderer.send("drop:ask", sessionId, askId, question, history),
+    cancelAsk: (askId: string) => ipcRenderer.send("drop:ask-cancel", askId),
+    onAsk: (cb: (e: AskEvent) => void) => subscribe("drop:ask-event", cb),
+    closeSession: (id: string) => ipcRenderer.send("drop:close-session", id),
+    usage: (): Promise<DropUsageSummary> => ipcRenderer.invoke("drop:usage"),
+    clearTemp: (): Promise<number> => ipcRenderer.invoke("drop:clear-temp"),
+  },
+  share: {
+    /** Uploads and publishes. Progress and the final outcome arrive through onProgress / onResult. */
+    create: (req: ShareCreateRequest): Promise<{ jobId: string }> => ipcRenderer.invoke("share:create", req),
+    cancel: (jobId: string) => ipcRenderer.send("share:cancel", jobId),
+    onProgress: (cb: (p: ShareProgress & { jobId: string }) => void) => subscribe("share:progress", cb),
+    onResult: (cb: (r: { jobId: string; outcome: ShareOutcome }) => void) => subscribe("share:result", cb),
+    list: (): Promise<{ ok: true; shares: ShareItem[] } | { ok: false; error: string; signIn: boolean }> => ipcRenderer.invoke("share:list"),
+    update: (
+      id: string,
+      patch: { allowDownload?: boolean; title?: string; password?: string | null; maxDownloads?: number | null; expires?: ShareOptions["expires"]; extendBy?: Exclude<ShareOptions["expires"], "never"> },
+    ): Promise<Result<ShareItem>> => ipcRenderer.invoke("share:update", id, patch),
+    revoke: (id: string): Promise<Result<ShareItem>> => ipcRenderer.invoke("share:revoke", id),
+    remove: (id: string): Promise<Result<void>> => ipcRenderer.invoke("share:delete", id),
+    newLink: (id: string): Promise<Result<ShareItem>> => ipcRenderer.invoke("share:new-link", id),
+    preview: (id: string): Promise<Result<SharePreview>> => ipcRenderer.invoke("share:preview", id),
+    copy: (text: string): Promise<void> => ipcRenderer.invoke("share:copy", text),
+    open: (url: string): Promise<boolean> => ipcRenderer.invoke("share:open", url),
+  },
+  mail: {
+    info: (): Promise<Result<MailInfo>> => ipcRenderer.invoke("mail:info"),
+    /** Opens Google / Microsoft's own sign-in page in the browser; onConnect reports the result. */
+    connect: (provider: MailProvider): Promise<{ connectId: string }> => ipcRenderer.invoke("mail:connect", provider),
+    cancel: (id: string) => ipcRenderer.send("mail:cancel", id),
+    onConnect: (cb: (e: MailConnectEvent & { connectId: string }) => void) => subscribe("mail:connect-event", cb),
+    disconnect: (id: string): Promise<Result<void>> => ipcRenderer.invoke("mail:disconnect", id),
+    setDefault: (id: string): Promise<Result<void>> => ipcRenderer.invoke("mail:default", id),
+    send: (req: MailSendRequest): Promise<{ jobId: string }> => ipcRenderer.invoke("mail:send", req),
+    onProgress: (cb: (p: MailSendProgress & { jobId: string }) => void) => subscribe("mail:progress", cb),
+    onResult: (cb: (r: { jobId: string; outcome: MailOutcome }) => void) => subscribe("mail:result", cb),
+    assist: (a: { assistId: string; action: MailAssistAction; draft: MailDraftText; fileIds: string[]; note?: string; language?: string }): Promise<{ ok: true; draft: MailDraftText } | { ok: false; error: string }> =>
+      ipcRenderer.invoke("mail:assist", a),
+    history: (): Promise<Result<MailHistoryItem[]>> => ipcRenderer.invoke("mail:history"),
+    clearHistory: (): Promise<Result<void>> => ipcRenderer.invoke("mail:clear-history"),
+  },
+  /** Generic bridge for the notch tiles: channels are namespaced "tool:<area>:<op>" and handled in main/tools/. */
+  tool: {
+    invoke: (channel: string, ...args: unknown[]): Promise<any> => ipcRenderer.invoke(`tool:${channel}`, ...args),
+    on: (channel: string, cb: (payload: any) => void) => subscribe(`tool:${channel}`, cb),
+    /** Disk paths of File objects (dropped or picked); "" for files that only exist in memory. */
+    pathsFor: (files: File[]): string[] =>
+      files.map((f) => {
+        try {
+          return webUtils.getPathForFile(f);
+        } catch {
+          return "";
+        }
+      }),
   },
   ai: {
     health: (): Promise<HealthInfo> => ipcRenderer.invoke("server:health"),

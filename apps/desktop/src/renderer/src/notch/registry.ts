@@ -1,0 +1,66 @@
+import { cellsOf, getCustomTools, useCustomToolList, type ToolDef } from "./kit";
+import { drop, luma, mirror, notes, teleprompter, timer } from "./tools/core";
+import { tool as weather } from "./tools/weather";
+import { tool as pet } from "./tools/pet";
+import { tool as reminders } from "./tools/reminders";
+import { tool as color } from "./tools/color";
+import { tool as textgrab } from "./tools/textgrab";
+import { tool as media } from "./tools/media";
+import { tool as clipboard } from "./tools/clipboard";
+import { tool as coffee } from "./tools/coffee";
+import { tool as shot } from "./tools/shot";
+import { tool as phone } from "./tools/phone";
+import { tool as calc } from "./tools/calc";
+import { tool as voice } from "./tools/voice";
+import { tool as qr } from "./tools/qr";
+import { tool as search } from "./tools/search";
+import { tool as clock } from "./tools/clock";
+import { tool as space } from "./tools/space";
+import { tool as todo } from "./tools/todo";
+import { tool as wallpaper } from "./tools/wallpaper";
+import { tool as build } from "./tools/build";
+
+/**
+ * Every tile, in home-grid order. The grid fills pages of 14 cells in this order (wide = 2 cells, big = 4),
+ * so reordering this list reorders the home screen.
+ */
+export const TOOLS: ToolDef[] = [
+  // page 1
+  teleprompter, weather, pet, textgrab, reminders, timer, color,
+  // page 2
+  media, clipboard, coffee, notes, shot, phone, calc, voice, qr, search,
+  // page 3
+  clock, space, todo, wallpaper, build, mirror, luma, drop,
+];
+
+export const CELLS_PER_PAGE = 14;
+const byKey = new Map(TOOLS.map((t) => [t.key, t]));
+
+export function getTool(key: string | null | undefined): ToolDef | undefined {
+  if (!key) return undefined;
+  return byKey.get(key) ?? getCustomTools().find((t) => t.key === key);
+}
+
+/** Built-in tiles plus the ones the user built. */
+export function useAllTools(): ToolDef[] {
+  const custom = useCustomToolList();
+  return custom.length ? [...TOOLS, ...custom] : TOOLS;
+}
+
+/** Packs tiles into pages of 14 cells; a tile that doesn't fit starts the next page. The last page is padded with "add a tile" slots. */
+export function paginate(tools: ToolDef[]): (ToolDef | "ghost")[][] {
+  const pages: (ToolDef | "ghost")[][] = [[]];
+  let used = 0;
+  for (const t of tools) {
+    const c = cellsOf(t);
+    if (used + c > CELLS_PER_PAGE) {
+      pages.push([]);
+      used = 0;
+    }
+    pages[pages.length - 1].push(t);
+    used += c;
+  }
+  const last = pages[pages.length - 1];
+  for (; used < CELLS_PER_PAGE; used++) last.push("ghost");
+  return pages;
+}

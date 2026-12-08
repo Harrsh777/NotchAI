@@ -1,0 +1,12 @@
+import type { Handle, On, ToolShortcut } from "./types";
+import { area as productivity } from "./productivity";
+import { area as capture } from "./capture";
+import { area as insight } from "./insight";
+
+const areas = [productivity, capture, insight];
+
+export function registerToolIpc(handle: Handle, on: On) {
+  for (const a of areas) a.register(handle, on);
+}
+
+export const toolShortcuts: ToolShortcut[] = areas.flatMap((a) => a.shortcuts ?? []);

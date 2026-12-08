@@ -3,9 +3,15 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AlarmClock, Check, Mic, TriangleAlert } from "lucide-react";
 import type { ActionResult, NotchCommand, Script } from "../../../shared/types";
 import { applyTheme, uid, useAuth, useMedia, useNow, useStore } from "../lib/hooks";
+import type { LayoutSettings } from "../../../shared/types";
 import { describeDuration, formatTimer, parseIntent, type Intent } from "../lib/intents";
-import { Ctx, emit, type Flash, type IntentContext, type NotchCtx, type OpenOptions, type Timer, type View } from "./context";
-import { Home } from "./Home";
+import { Ctx, emit, type AlertInfo, type Flash, type IntentContext, type NotchCtx, type OpenOptions, type PendingDrop, type Timer, type View } from "./context";
+import { Home, homeWidth } from "./Home";
+import { ToolShell, TOOL_DEFAULT_SIZE } from "./ToolShell";
+import { AlertPane } from "./AlertPane";
+import { getTool, TOOLS, useAllTools } from "./registry";
+import { readLocal, useLiveBadges, type LiveBadge } from "./kit";
+import { Drop } from "./Drop";
 import { Prompter } from "./Prompter";
 import { Copilot } from "./Copilot";
 import { QuickNote } from "./QuickNote";
@@ -13,7 +19,8 @@ import { Mirror } from "./Mirror";
 import { AuthPrompt } from "./AuthPrompt";
 import { LiquidGlass } from "./LiquidGlass";
 
-const SPRING = { type: "spring", stiffness: 520, damping: 40, mass: 0.9 } as const;
+// A touch under-damped so the notch overshoots a hair and settles, like a drop of liquid.
+const SPRING = { type: "spring", stiffness: 380, damping: 30, mass: 0.85 } as const;
 const IDLE_H = 32;
 const EAR = 12;
 
@@ -34,6 +41,12 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
   const [opts, setOpts] = useState<OpenOptions>({});
   const [flash, setFlash] = useState<Flash | null>(null);
   const [listening, setListening] = useState(false);
+  const [pinned, setPinnedState] = useState(false);
+  const pinnedRef = useRef(false);
+  const [alert, setAlert] = useState<AlertInfo | null>(null);
+  const pendingAlert = useRef<AlertInfo | null>(null);
+  const badges = useLiveBadges();
+  useAllTools(); // re-render when the user adds a tile
   const [contentH, setContentH] = useState(IDLE_H);
   const stageRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -43,6 +56,8 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
   const hovering = useRef(false);
   const viewRef = useRef(view);
   viewRef.current = view;
+  const toolRef = useRef<string | null>(null);
+  toolRef.current = view === "tool" ? (opts.tool ?? null) : null;
   const bus = useMemo(() => new EventTarget(), []);
 
   useEffect(() => applyTheme(document.documentElement, settings), [settings]);
@@ -58,13 +73,25 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
     }
     setOpts(o);
     setView(v);
+    // Opening anything but the home screen pins the notch (it should not fold away while you work in it).
+    pinnedRef.current = v !== "home" && v !== "idle";
+    setPinnedState(pinnedRef.current);
     // Views with text input need keyboard focus; the others stay non-activating.
-    if (v === "copilot" || v === "note") window.notch.notch.focus();
+    if (v === "copilot" || v === "note" || v === "tool") window.notch.notch.focus();
+  }, []);
+
+  const openTool = useCallback((key: string) => open("tool", { tool: key }), [open]);
+
+  const setPinned = useCallback((on: boolean) => {
+    pinnedRef.current = on;
+    setPinnedState(on);
   }, []);
 
   const close = useCallback(() => {
     setView("idle");
     setOpts({});
+    pinnedRef.current = false;
+    setPinnedState(false);
     setLevel(0);
     if (!hovering.current) window.notch.notch.setInteractive(false);
   }, []);
@@ -170,6 +197,34 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
     [addTimer, cancelTimers, open],
   );
 
+  // ---------- alerts (reminders) ----------
+
+  const showAlert = useCallback((a: AlertInfo) => {
+    // Never interrupt a live teleprompter: the alert waits until it ends.
+    if (viewRef.current === "prompter") {
+      pendingAlert.current = a;
+      return;
+    }
+    window.clearTimeout(leaveTimer.current);
+    setAlert(a);
+    setOpts({});
+    setView("alert");
+    chime();
+    try {
+      if (readLocal<boolean>("rem-notif", true)) new Notification(a.title, { body: a.note ?? "", silent: true });
+    } catch {
+      /* notifications unavailable */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (view === "prompter" || !pendingAlert.current) return;
+    const a = pendingAlert.current;
+    pendingAlert.current = null;
+    const t = window.setTimeout(() => showAlert(a), 900);
+    return () => window.clearTimeout(t);
+  }, [view, showAlert]);
+
   const setLevel = useCallback((level: number) => {
     // Written straight to a CSS variable: the glow animates at audio rate without React re-renders.
     const v = Math.min(1, Math.max(0, (level - 0.006) * 9));
@@ -240,12 +295,16 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
             if (v === "note") emit(bus, "toggle-mic");
             else open("note", { autoListen: true });
             break;
+          case "open-tool":
+            if (v === "tool" && opts.tool === cmd.tool) close();
+            else open(getTool(cmd.tool)?.opens ?? "tool", getTool(cmd.tool)?.opens ? {} : { tool: cmd.tool });
+            break;
           case "collapse":
             close();
             break;
         }
       }),
-    [bus, close, open, runIntent, showFlash],
+    [bus, close, open, opts.tool, runIntent, showFlash],
   );
 
   // Signing in completes while the sign-in card is showing: collapse it.
@@ -259,11 +318,86 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
       if (e.key === "Escape" && viewRef.current !== "idle") {
         e.preventDefault();
         close();
+      } else if ((e.altKey && e.code === "KeyF") || ((e.ctrlKey || e.metaKey) && e.code === "KeyK")) {
+        e.preventDefault();
+        if (viewRef.current === "tool" && toolRef.current === "search") close();
+        else open("tool", { tool: "search" });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [close]);
+  }, [close, open]);
+
+  // ---------- NotchDrop: files or text dragged onto the notch ----------
+
+  const [dragging, setDragging] = useState(false);
+  const [pendingDrop, setPendingDrop] = useState<PendingDrop | null>(null);
+  const pendingRef = useRef<PendingDrop | null>(null);
+  const dragDepth = useRef(0);
+  const dragLeaveTimer = useRef<number | undefined>(undefined);
+  const consumeDrop = useCallback(() => {
+    const p = pendingRef.current;
+    pendingRef.current = null;
+    setPendingDrop(null);
+    return p;
+  }, []);
+
+  useEffect(() => {
+    const carries = (e: DragEvent) => {
+      const types = Array.from(e.dataTransfer?.types ?? []);
+      return types.includes("Files") || types.includes("text/plain");
+    };
+    const onEnter = (e: DragEvent) => {
+      e.preventDefault();
+      if (!carries(e)) return;
+      dragDepth.current++;
+      window.clearTimeout(dragLeaveTimer.current);
+      setDragging(true);
+      // A live teleprompter is never interrupted by a stray drag.
+      // A tile that takes drops itself (Notch Space, Grab text) marks its drop area with data-drop-zone.
+      if (viewRef.current !== "drop" && viewRef.current !== "prompter" && !document.querySelector("[data-drop-zone]")) open("drop");
+    };
+    const onOver = (e: DragEvent) => {
+      // Always cancel the default, or Chromium would open the dropped file in the notch window.
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = viewRef.current === "drop" || (e.target as Element | null)?.closest?.("[data-drop-zone]") ? "copy" : "none";
+    };
+    const onLeave = (e: DragEvent) => {
+      e.preventDefault();
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current > 0 && e.relatedTarget) return;
+      dragDepth.current = 0;
+      // Dragged away without dropping: tuck NotchDrop away again unless it already holds files.
+      dragLeaveTimer.current = window.setTimeout(() => {
+        setDragging(false);
+        if (viewRef.current === "drop") emit(bus, "drag-cancelled");
+      }, 250);
+    };
+    const onDrop = (e: DragEvent) => {
+      e.preventDefault();
+      dragDepth.current = 0;
+      window.clearTimeout(dragLeaveTimer.current);
+      setDragging(false);
+      if (viewRef.current !== "drop") return;
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      const text = files.length ? "" : (e.dataTransfer?.getData("text/plain") ?? "");
+      if (!files.length && !text.trim()) return;
+      const p = { files, text };
+      pendingRef.current = p;
+      setPendingDrop(p);
+      emit(bus, "dropped");
+    };
+    window.addEventListener("dragenter", onEnter);
+    window.addEventListener("dragover", onOver);
+    window.addEventListener("dragleave", onLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragenter", onEnter);
+      window.removeEventListener("dragover", onOver);
+      window.removeEventListener("dragleave", onLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, [bus, open]);
 
   // ---------- hover / click-through ----------
 
@@ -279,9 +413,9 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
     hovering.current = false;
     window.clearTimeout(hoverTimer.current);
     window.notch.notch.setInteractive(false);
-    if (viewRef.current === "home") {
+    if (viewRef.current === "home" && !pinnedRef.current) {
       leaveTimer.current = window.setTimeout(() => {
-        if (!hovering.current && viewRef.current === "home") close();
+        if (!hovering.current && viewRef.current === "home" && !pinnedRef.current) close();
       }, 450);
     }
   };
@@ -291,7 +425,13 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
   const width = useMemo(() => {
     switch (view) {
       case "home":
-        return 708;
+        return homeWidth();
+      case "tool":
+        return (getTool(opts.tool)?.size ?? TOOL_DEFAULT_SIZE)[0];
+      case "alert":
+        return 480;
+      case "drop":
+        return 640;
       case "prompter":
         return settings.prompter.width === "wide" ? 620 : 460;
       case "copilot":
@@ -304,9 +444,11 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
         return 440;
       default:
         if (flash) return 340;
-        return timers.length || (media.active && media.playing) ? 260 : 200;
+        if (badges.length) return 300;
+        if (timers.length || (media.active && media.playing)) return 260;
+        return settings.layout.idleClock || settings.layout.idleDate ? 280 : 200;
     }
-  }, [view, settings.prompter.width, flash, media.active, media.playing, timers.length]);
+  }, [view, opts.tool, settings.prompter.width, settings.layout, flash, badges.length, media.active, media.playing, timers.length]);
 
   useLayoutEffect(() => {
     const el = contentRef.current;
@@ -317,6 +459,9 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
     ro.observe(el);
     return () => ro.disconnect();
   }, [view]);
+
+  // The main process makes the visible shape a drop target while something is dragged (see windows.ts).
+  useEffect(() => window.notch.notch.shape(width, contentH), [width, contentH]);
 
   const [glassFailed, setGlassFailed] = useState(false);
   const liquid = settings.theme === "liquid";
@@ -342,11 +487,21 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
     initialText: opts.initialText ?? null,
     runIntent,
     timers,
+    dragging,
+    pendingDrop,
+    consumeDrop,
+    tool: opts.tool ?? null,
+    openTool,
+    pinned,
+    setPinned,
+    showAlert,
   };
 
   return (
     <Ctx.Provider value={ctx}>
-      <div className="stage" ref={stageRef}>
+      <div className="stage" ref={stageRef} style={{ ["--ear" as string]: expanded ? "14px" : "9px" }}>
+        {TOOLS.map((t) => t.Engine && <t.Engine key={t.key} />)}
+        <CustomEngines />
         <motion.span className="ear ear-left" initial={false} animate={{ x: -width / 2 - EAR + 0.5 }} transition={SPRING} />
         <motion.span className="ear ear-right" initial={false} animate={{ x: width / 2 - 0.5 }} transition={SPRING} />
         <motion.div
@@ -372,13 +527,30 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
               animate={{ opacity: 1, scale: 1, filter: "blur(0px)", transition: { duration: 0.22, delay: 0.05 } }}
               exit={{ opacity: 0, scale: 0.98, filter: "blur(4px)", transition: { duration: 0.1 } }}
             >
-              {view === "idle" && <Idle flash={flash} media={media} listening={listening} timer={timers[0]} />}
+              {view === "idle" && <Idle flash={flash} media={media} listening={listening} timer={timers[0]} layout={settings.layout} badge={badges[0]} />}
               {view === "home" && <Home media={media} />}
               {view === "prompter" && <Prompter />}
               {view === "copilot" && <Copilot />}
               {view === "note" && <QuickNote />}
               {view === "mirror" && <Mirror />}
               {view === "auth" && <AuthPrompt auth={auth} />}
+              {view === "drop" && <Drop />}
+              {view === "tool" && <ToolShell />}
+              {view === "alert" && alert && (
+                <AlertPane
+                  alert={alert}
+                  onDone={() => {
+                    alert.onDone?.();
+                    close();
+                  }}
+                  onSnooze={() => {
+                    alert.onSnooze?.();
+                    showFlash("Snoozed for 5 minutes", "ok", 1800);
+                    close();
+                  }}
+                  onExpire={close}
+                />
+              )}
             </motion.div>
           </AnimatePresence>
         </motion.div>
@@ -422,13 +594,51 @@ function TimerPill({ timer }: { timer: Timer }) {
   );
 }
 
-function Idle({ flash, media, listening, timer }: { flash: Flash | null; media: ReturnType<typeof useMedia>; listening: boolean; timer?: Timer }) {
+function IdleClock({ layout }: { layout: LayoutSettings }) {
+  const now = useNow(5000);
+  return (
+    <>
+      <span className="idle-clock">{layout.idleClock ? now.toLocaleTimeString(undefined, { hour: layout.clock24h ? "2-digit" : "numeric", minute: "2-digit", hourCycle: layout.clock24h ? "h23" : "h12" }) : ""}</span>
+      <span className="camera-gap" />
+      <span className="idle-clock date">{layout.idleDate ? now.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) : ""}</span>
+    </>
+  );
+}
+
+function CustomEngines() {
+  const tools = useAllTools();
+  return <>{tools.filter((t) => t.Engine && !TOOLS.includes(t)).map((t) => t.Engine && <t.Engine key={t.key} />)}</>;
+}
+
+function Idle({ flash, media, listening, timer, layout, badge }: { flash: Flash | null; media: ReturnType<typeof useMedia>; listening: boolean; timer?: Timer; layout: LayoutSettings; badge?: LiveBadge }) {
   if (flash) {
     const Icon = flash.tone === "error" || flash.tone === "warn" ? TriangleAlert : Check;
     return (
       <div className={`idle idle-flash tone-${flash.tone}`}>
         <Icon size={14} strokeWidth={2.5} />
         <span>{flash.text}</span>
+      </div>
+    );
+  }
+  if (badge) {
+    return (
+      <div className="nx">
+        <div className="idle idle-live">
+          <span className="lv">
+            {badge.kind === "rec" && <span className="recdot" />}
+            {badge.kind === "rec" ? "Recording" : ""}
+          </span>
+          <span className="camera-gap" />
+          {badge.kind === "rec" && (
+            <span className="bars">
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+          )}
+          <span className="idle-live-t">{badge.text}</span>
+        </div>
       </div>
     );
   }
@@ -464,6 +674,8 @@ function Idle({ flash, media, listening, timer }: { flash: Flash | null; media: 
             <i />
           </span>
         </>
+      ) : layout.idleClock || layout.idleDate ? (
+        <IdleClock layout={layout} />
       ) : (
         <span className="camera-gap" />
       )}

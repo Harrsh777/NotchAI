@@ -1,0 +1,28 @@
+/* Insight tiles: weather, pet, colour, QR, wallpaper, build-a-tile. Everything is scoped under .nx (shares tiles.css). */
+.nx .wicon{display:inline-flex;flex:none;line-height:0}
+.nx .wx-choose{text-align:center}
+.nx .wx-search .input{width:170px}
+.nx .iconbtn:disabled{opacity:.4;cursor:default}
+
+/* pet */
+.nx .pet-art{display:contents}
+.nx.pet-peek{position:static;height:0;width:0}
+/* the peeking pet is decorative: the window ignores the mouse outside the notch, so it never takes hover or clicks */
+.nx .peek-in{pointer-events:none;cursor:default}
+.nx .peek{z-index:19}
+.nx .pet-stage .heart{position:absolute;pointer-events:none}
+.nx .pet-stage{overflow:hidden}
+.nx .pet-info .seg{align-self:flex-start;flex-wrap:nowrap}
+.nx .pet-info .seg button{white-space:nowrap}
+
+/* wallpaper */
+.nx .wallf{position:absolute;inset:0;background-size:cover;background-position:center}
+.nx .wallf::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 30%,rgba(0,0,0,.55))}
+.nx .wallf-l{position:relative}
+.nx .wall-follow{display:flex;align-items:center;justify-content:space-between;font-size:12.5px}
+.nx .wall-side .btn{justify-content:center}
+
+/* build a tile */
+.nx .cust-face{position:absolute;inset:0}
+.nx .cust-face iframe{width:100%;height:100%;border:0;background:transparent}
+.nx .b-prev .tilep{position:relative}
