@@ -17,3 +17,6 @@ scripts/ui-harness/dist-*/
 scripts/ui-harness/shots*/
 scripts/ui-harness/shots/
 scripts/ui-harness/dist/
+
+# a locally installed copy of the app
+/NotchAI/

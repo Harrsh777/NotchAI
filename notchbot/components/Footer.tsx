@@ -44,6 +44,7 @@ export function Footer() {
           <p className="eyebrow mb-1">Product</p>
           {anchor("/#product", "Product")}
           {anchor("/#features", "Features")}
+          {anchor("/#pricing", "Pricing")}
           {anchor("/#how-it-works", "How it works")}
           {action("download", "Download")}
         </nav>

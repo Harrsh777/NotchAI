@@ -62,7 +62,7 @@ test("share a file end to end: upload with progress, open the page, download ide
   assert.ok(out.ok, JSON.stringify(out));
   assert.deepEqual([...stages], ["preparing", "uploading", "finalizing"]);
   assert.ok(progress.length > 0 && progress.at(-1)! >= 90);
-  assert.match(out.url, new RegExp(`^${base}/s/[A-Za-z0-9_-]{22}$`));
+  assert.match(out.url, new RegExp(`^${base}/s/[A-Za-z0-9_-]{11}$`));
 
   // A visitor with no account opens the link.
   const page = await fetch(out.url);

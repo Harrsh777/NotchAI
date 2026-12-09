@@ -15,6 +15,11 @@ export const SITE = {
 
   /** Direct link to the Windows installer (.exe / .msix). */
   downloadUrl: process.env.NEXT_PUBLIC_DOWNLOAD_URL ?? "",
+  /** Pro plan prices shown on the landing page, e.g. "₹499". Leave empty to show "price shown at checkout" (the real price comes from Razorpay). */
+  pricing: {
+    proMonthly: process.env.NEXT_PUBLIC_PRICE_PRO_MONTHLY ?? "",
+    proYearly: process.env.NEXT_PUBLIC_PRICE_PRO_YEARLY ?? "",
+  },
   /** Base URL of the NotchAI account API (no trailing slash). */
   apiUrl: (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, ""),
   /** Documentation site. */

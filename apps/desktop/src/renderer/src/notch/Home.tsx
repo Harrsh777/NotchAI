@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pin, PinOff, Plus, Search, Sparkles } from "lucide-react";
+import { Eye, EyeOff, Mic, Pin, PinOff, Plus, Search, Settings, Sparkles } from "lucide-react";
 import type { MediaState } from "../../../shared/types";
 import { useNow } from "../lib/hooks";
 import { useNotch } from "./context";
@@ -17,7 +17,8 @@ export function homeWidth() {
 /** The home screen: a paged grid of live tiles, like a tiny launcher hanging from the camera. */
 export function Home(_props: { media: MediaState }) {
   const n = useNotch();
-  const { pinned, setPinned, openTool, open, flash } = n;
+  const { pinned, setPinned, openTool, open, flash, settings } = n;
+  const [ask, setAsk] = useState("");
   const tools = useAllTools();
   const pages = useMemo(() => paginate(tools), [tools]);
   const [page, setPage] = useState(0);
@@ -59,8 +60,26 @@ export function Home(_props: { media: MediaState }) {
           >
             {pinned ? <PinOff size={14} /> : <Pin size={14} />}
           </button>
+          <button className="hbtn" title="Settings" aria-label="Settings" onClick={() => void window.notch.studio.open("settings")}>
+            <Settings size={14} />
+          </button>
         </div>
       </div>
+      <form
+        className="h-ask"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const q = ask.trim();
+          setAsk("");
+          open("copilot", q ? { initialText: q } : undefined);
+        }}
+      >
+        <Sparkles size={15} />
+        <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Ask Luma or type a command…" aria-label="Ask Luma or type a command" spellCheck={false} maxLength={2000} />
+        <button type="button" className="hbtn" title="Ask by voice" aria-label="Ask by voice" onClick={() => open("copilot", { autoListen: true })}>
+          <Mic size={14} />
+        </button>
+      </form>
       <div
         className="pages"
         onWheel={(e) => {
@@ -94,6 +113,10 @@ export function Home(_props: { media: MediaState }) {
         </div>
       </div>
       <div className="h-foot">
+        <span className="h-note" title={settings.hideFromCapture ? "NotchAI is excluded from screen shares and recordings." : "Turn on “Hide from screen capture” in Settings to keep the notch out of screen shares."}>
+          {settings.hideFromCapture ? <EyeOff size={11} /> : <Eye size={11} />}
+          {settings.hideFromCapture ? "Hidden from screen share" : "Visible in screen share"}
+        </span>
         <span id="flabel">{label}</span>
         <div className="dots">
           {pages.map((_, i) => (

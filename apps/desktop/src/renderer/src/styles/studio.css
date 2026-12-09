@@ -1507,3 +1507,11 @@ input[type="range"] {
   width: 16px;
   border-radius: 50% !important;
 }
+
+.brand-logo { width: 28px; height: 28px; border-radius: 8px; object-fit: contain; flex: none; }
+
+/* Settings tabs */
+.set-tabs { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; padding: 8px 0 12px; background: linear-gradient(var(--bg, #0b0809) 70%, transparent); }
+.set-tabs button { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--fill); color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; transition: 0.15s; }
+.set-tabs button:hover { color: var(--text); background: var(--fill-2); }
+.set-tabs button.on { color: var(--accent-ink, #fff); background: var(--accent); border-color: transparent; }

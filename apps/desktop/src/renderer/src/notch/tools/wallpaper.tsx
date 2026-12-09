@@ -104,9 +104,34 @@ function Engine() {
   return null;
 }
 
+/** What the tile shows before you pick anything: your real desktop picture, else the first bundled wallpaper (never a flat gradient). */
+let fallbackFace: Promise<string | null> | null = null;
+function loadFallbackFace(): Promise<string | null> {
+  return (fallbackFace ??= (async () => {
+    try {
+      const desk = (await window.notch.tool.invoke("insight:desktop-wallpaper")) as string | null | undefined;
+      if (desk) return desk;
+      const list = (await window.notch.tool.invoke("insight:wallpapers")) as { thumb: string }[] | undefined;
+      return list?.[0]?.thumb ?? null;
+    } catch {
+      return null;
+    }
+  })());
+}
+
 function Face() {
   const { wall, img } = useWall();
-  const url = useMemo(() => (wall.id === "custom" && img ? img : genWall(PRESETS.find((p) => p.id === wall.id) ?? PRESETS[0])), [wall.id, img]);
+  const custom = wall.id === "custom" && !!img;
+  const [fb, setFb] = useState<string | null>(null);
+  useEffect(() => {
+    if (custom) return;
+    let live = true;
+    void loadFallbackFace().then((u) => live && setFb(u));
+    return () => {
+      live = false;
+    };
+  }, [custom]);
+  const url = useMemo(() => (custom ? img : fb ?? genWall(PRESETS.find((p) => p.id === wall.id) ?? PRESETS[0])), [custom, img, fb, wall.id]);
   return (
     <>
       <div className="wallf" style={{ backgroundImage: `url(${url})` }} />
@@ -124,10 +149,14 @@ function View() {
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const [list, setList] = useState<{ id: string; name: string; thumb: string }[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [picked, setPicked] = useLocal<string>("wallPick", "");
   useEffect(() => {
     let live = true;
-    void window.notch.tool.invoke("insight:wallpapers").then((l) => live && setList(Array.isArray(l) ? l : []), () => {});
+    void window.notch.tool.invoke("insight:wallpapers").then(
+        (l) => live && (setList(Array.isArray(l) ? l : []), setLoaded(true)),
+        () => live && setLoaded(true),
+      );
     return () => {
       live = false;
     };
@@ -204,6 +233,7 @@ function View() {
             <span>{p.name}</span>
           </div>
         ))}
+        {loaded && !list.length && <p className="note" style={{ gridColumn: "1 / -1" }}>The bundled wallpapers couldn't be loaded. Reinstall NotchAI, or use “Choose image”.</p>}
         {w.img && (
           <div role="button" tabIndex={0} className={`wthumb${w.wall.id === "custom" && !picked ? " on" : ""}`} style={{ backgroundImage: `url(${w.img})` }} onClick={() => pickPreset("custom")} onKeyDown={(e) => e.key === "Enter" && pickPreset("custom")}>
             <span>Yours</span>

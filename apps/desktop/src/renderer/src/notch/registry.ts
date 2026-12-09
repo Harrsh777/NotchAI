@@ -19,6 +19,7 @@ import { tool as space } from "./tools/space";
 import { tool as todo } from "./tools/todo";
 import { tool as wallpaper } from "./tools/wallpaper";
 import { tool as sysmon } from "./tools/sysmon";
+import { tool as record } from "./tools/record";
 import { tool as build } from "./tools/build";
 
 /**
@@ -31,7 +32,7 @@ export const TOOLS: ToolDef[] = [
   // page 2
   media, clipboard, coffee, notes, shot, phone, calc, voice, qr, search,
   // page 3
-  clock, space, todo, wallpaper, sysmon, build, mirror, luma, drop,
+  clock, space, todo, wallpaper, sysmon, record, build, mirror, luma, drop,
 ];
 
 export const CELLS_PER_PAGE = 14;

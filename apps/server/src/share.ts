@@ -74,8 +74,10 @@ export interface LinkRec extends Item {
 const pk = (sub: string) => `U#${sub}`;
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("base64url");
 const newId = () => randomBytes(12).toString("base64url");
-export const newToken = () => randomBytes(16).toString("base64url");
-const TOKEN_RE = /^[A-Za-z0-9_-]{22}$/;
+/** Short links: 64 random bits (11 characters), like a YouTube id. Unknown tokens are rate-limited per visitor, so guessing is not feasible. */
+export const newToken = () => randomBytes(8).toString("base64url");
+/** 11 characters for new links; 22 for links issued before links were shortened (they keep working). */
+const TOKEN_RE = /^(?:[A-Za-z0-9_-]{11}|[A-Za-z0-9_-]{22})$/;
 export const validToken = (t: string) => TOKEN_RE.test(t);
 
 // ---------- passwords ----------

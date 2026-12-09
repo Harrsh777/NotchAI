@@ -3,6 +3,7 @@ import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { store } from "../store";
+import { DOCK_STYLES } from "../../shared/types";
 import type { ToolArea } from "./types";
 
 /**
@@ -12,6 +13,7 @@ import type { ToolArea } from "./types";
  */
 
 export interface DockApp {
+  key: string;
   path: string;
   name: string;
   icon: string; // data URL
@@ -21,15 +23,15 @@ export interface DockApp {
   hwnd?: string;
 }
 
-const DOCK_H = 104;
-const MARGIN = 6;
+const MARGIN = 8;
+/** Window height for an icon size: room for the magnified icons, the pill and the tooltip. */
+const dockH = () => Math.round(sizeSetting() * 2.1) + 64;
 
 let win: BrowserWindow | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let busy = false;
 let lastJson = "";
 
-const iconCache = new Map<string, string>();
 const markerFile = () => join(app.getPath("userData"), "taskbar-state.json");
 
 /* ---------- Windows taskbar auto-hide ---------- */
@@ -99,6 +101,26 @@ function restoreTaskbarSync() {
 
 /* ---------- apps ---------- */
 
+export interface Pin {
+  k: "lnk" | "aumid";
+  id: string;
+  name: string;
+  target: string;
+}
+
+const helperPath = () => {
+  const packaged = join(process.resourcesPath, "dock-helper.ps1");
+  return app.isPackaged && existsSync(packaged) ? packaged : join(app.getAppPath(), "resources", "dock-helper.ps1");
+};
+
+function helper(mode: string, arg = "", timeout = 15_000): Promise<string> {
+  return new Promise((resolve) => {
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", helperPath(), "-Mode", mode, ...(arg ? ["-Arg", arg] : [])], { windowsHide: true, timeout, maxBuffer: 20_000_000 }, (_e, out) =>
+      resolve(out ?? ""),
+    );
+  });
+}
+
 const LIST_PS = `Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | ForEach-Object { try { [pscustomobject]@{ id=$_.Id; name=$_.ProcessName; path=$_.Path; title=$_.MainWindowTitle; hwnd=[string]$_.MainWindowHandle } } catch {} } | ConvertTo-Json -Compress`;
 
 interface Proc {
@@ -109,46 +131,67 @@ interface Proc {
   hwnd: string;
 }
 
-const HIDE_NAMES = new Set(["applicationframehost", "textinputhost", "systemsettings", "shellexperiencehost", "searchhost", "startmenuexperiencehost"]);
+const HIDE_NAMES = new Set(["msedgewebview2", "electron", "textinputhost", "systemsettings", "shellexperiencehost", "searchhost", "startmenuexperiencehost", "lockapp"]);
 
-function defaultPins(): string[] {
-  const win = process.env.WINDIR ?? "C:\\Windows";
-  const pf = process.env["ProgramFiles"] ?? "C:\\Program Files";
-  const pf86 = process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)";
-  return [
-    join(win, "explorer.exe"),
-    join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
-    join(pf, "Google", "Chrome", "Application", "chrome.exe"),
-    join(pf, "Mozilla Firefox", "firefox.exe"),
-    join(win, "System32", "notepad.exe"),
-    join(win, "System32", "calc.exe"),
-  ].filter((p) => existsSync(p));
+/** The apps pinned to the Windows taskbar, in taskbar order. Re-read now and then (they rarely change). */
+let pinsCache: { at: number; pins: Pin[] } = { at: 0, pins: [] };
+async function readPins(): Promise<Pin[]> {
+  if (Date.now() - pinsCache.at < 20_000 && pinsCache.pins.length) return pinsCache.pins;
+  try {
+    const raw = (await helper("pins")).trim();
+    const j = raw ? JSON.parse(raw) : [];
+    const pins = (Array.isArray(j) ? j : [j]).filter((p) => p && typeof p.id === "string" && (p.k === "lnk" || p.k === "aumid")) as Pin[];
+    pinsCache = { at: Date.now(), pins };
+  } catch {
+    pinsCache = { at: Date.now(), pins: pinsCache.pins };
+  }
+  return pinsCache.pins;
 }
-
-const pins = (): string[] => {
-  const p = store().getSettings().dockPinned;
-  return p && p.length ? p : defaultPins();
-};
 
 const prettyName = (p: string) => {
   const b = basename(p).replace(/\.exe$/i, "");
   return b.charAt(0).toUpperCase() + b.slice(1);
 };
 
-async function iconFor(path: string): Promise<string> {
-  const hit = iconCache.get(path);
-  if (hit) return hit;
-  let url = "";
+/** Icons come from the Windows shell at 128 px, so they stay sharp when the dock magnifies them. */
+const iconCache = new Map<string, string>();
+async function loadIcons(wanted: { key: string; parse: string }[]) {
+  const missing = wanted.filter((w) => !iconCache.has(w.key));
+  if (!missing.length) return;
+  const file = join(app.getPath("temp"), `notchai-dock-icons-${process.pid}.json`);
   try {
-    url = (await app.getFileIcon(path, { size: "large" })).toDataURL();
+    writeFileSync(file, JSON.stringify(missing));
+    const raw = (await helper("icons", file, 30_000)).trim();
+    const map = (raw ? JSON.parse(raw) : {}) as Record<string, string>;
+    for (const m of missing) {
+      const b64 = map[m.key];
+      if (b64) iconCache.set(m.key, `data:image/png;base64,${b64}`);
+      else if (/\.(exe|lnk)$/i.test(m.parse)) {
+        // Fallback: Electron's own (smaller) icon.
+        try {
+          iconCache.set(m.key, (await app.getFileIcon(m.parse, { size: "large" })).toDataURL());
+        } catch {
+          iconCache.set(m.key, "");
+        }
+      }
+    }
   } catch {
-    /* no icon */
+    /* try again next time */
+  } finally {
+    try {
+      unlinkSync(file);
+    } catch {
+      /* gone */
+    }
   }
-  iconCache.set(path, url);
-  return url;
 }
 
-async function snapshot(): Promise<DockApp[]> {
+type Launch = { kind: "lnk" | "exe" | "aumid"; id: string };
+let apps: (DockApp & { launch: Launch; folder?: string })[] = [];
+
+const winDir = () => process.env.WINDIR ?? "C:\\Windows";
+
+async function snapshot() {
   let procs: Proc[] = [];
   try {
     const raw = (await ps(LIST_PS)).trim();
@@ -157,103 +200,126 @@ async function snapshot(): Promise<DockApp[]> {
       procs = (Array.isArray(j) ? j : [j]) as Proc[];
     }
   } catch {
-    /* keep going with pinned apps only */
+    /* pinned apps only */
   }
-  const running = new Map<string, Proc>();
-  for (const p of procs) {
-    if (!p.path || p.id === process.pid || HIDE_NAMES.has(p.name.toLowerCase())) continue;
-    const key = p.path.toLowerCase();
-    if (!running.has(key)) running.set(key, p);
+  const real = procs.filter((p) => p.path && p.id !== process.pid && !HIDE_NAMES.has(p.name.toLowerCase()) && p.name.toLowerCase() !== "applicationframehost");
+  const frames = procs.filter((p) => p.name.toLowerCase() === "applicationframehost");
+  const used = new Set<Proc>();
+
+  const pins = await readPins();
+  const entries: typeof apps = [];
+  for (const p of pins) {
+    let match: Proc | undefined;
+    if (p.k === "lnk") {
+      const target = (p.target || (/explorer/i.test(p.name) ? join(winDir(), "explorer.exe") : "")).toLowerCase();
+      if (target) match = real.find((r) => r.path!.toLowerCase() === target);
+    } else {
+      const pkg = p.id.split("_")[0].toLowerCase();
+      match = real.find((r) => r.path!.toLowerCase().includes(`\\windowsapps\\${pkg}_`)) ?? frames.find((f) => f.title.toLowerCase() === p.name.toLowerCase());
+    }
+    if (match) used.add(match);
+    entries.push({
+      key: `pin:${p.id}`,
+      path: p.target || p.id,
+      name: p.name,
+      icon: "",
+      running: !!match,
+      pinned: true,
+      hwnd: match?.hwnd,
+      launch: p.k === "lnk" ? { kind: "lnk", id: p.id } : { kind: "aumid", id: p.id },
+      folder: p.target || undefined,
+    });
   }
-  const pinned = pins();
-  const out: DockApp[] = [];
+  // Other running apps, after a divider (like the macOS dock's recent apps).
   const seen = new Set<string>();
-  for (const path of pinned) {
-    const key = path.toLowerCase();
-    seen.add(key);
-    const r = running.get(key);
-    out.push({ path, name: prettyName(path), icon: await iconFor(path), running: !!r, pinned: true, hwnd: r?.hwnd });
-  }
-  for (const [key, r] of running) {
+  for (const r of real) {
+    if (used.has(r)) continue;
+    const key = r.path!.toLowerCase();
     if (seen.has(key)) continue;
-    out.push({ path: r.path!, name: prettyName(r.path!), icon: await iconFor(r.path!), running: true, pinned: false, hwnd: r.hwnd });
+    seen.add(key);
+    entries.push({ key: `run:${key}`, path: r.path!, name: prettyName(r.path!), icon: "", running: true, pinned: false, hwnd: r.hwnd, launch: { kind: "exe", id: r.path! }, folder: r.path! });
   }
-  return out;
+
+  await loadIcons(entries.map((e) => ({ key: e.key, parse: e.launch.kind === "aumid" ? `shell:AppsFolder\\${e.launch.id}` : e.launch.id })));
+  for (const e of entries) e.icon = iconCache.get(e.key) ?? "";
+  return entries;
 }
+
+const view = (a: typeof apps): DockApp[] => a.map(({ launch: _l, folder: _f, ...rest }) => rest);
 
 async function refresh(force = false) {
   if (busy || !win) return;
   busy = true;
   try {
-    const apps = await snapshot();
-    const json = JSON.stringify(apps);
+    apps = await snapshot();
+    const json = JSON.stringify(view(apps));
     if (force || json !== lastJson) {
       lastJson = json;
-      if (win && !win.isDestroyed()) win.webContents.send("tool:dock:apps", apps);
+      sendState();
     }
   } finally {
     busy = false;
   }
 }
 
-function focusWindow(hwnd: string) {
-  if (!/^\d{1,20}$/.test(hwnd)) return;
-  const script = `Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);' -Name W -Namespace N; $h=[IntPtr]${hwnd}; if([N.W]::IsIconic($h)){[void][N.W]::ShowWindowAsync($h,9)}; [void][N.W]::SetForegroundWindow($h)`;
-  void ps(script);
+const sizeSetting = () => Math.min(72, Math.max(32, Math.round(store().getSettings().dockSize || 44)));
+
+const styleSetting = (): string => {
+  const v = store().getSettings().dockStyle;
+  return (DOCK_STYLES as string[]).includes(v) ? v : "snow";
+};
+
+function sendState() {
+  if (win && !win.isDestroyed()) win.webContents.send("tool:dock:state", { apps: view(apps), size: sizeSetting(), style: styleSetting() });
 }
 
-function launch(path: string) {
-  if (!existsSync(path)) return;
-  if (/explorer\.exe$/i.test(path)) {
-    void shell.openPath(process.env.USERPROFILE ?? "C:\\");
-    return;
-  }
+function launch(l: Launch) {
   try {
-    spawn(path, [], { detached: true, stdio: "ignore", windowsHide: false }).unref();
+    if (l.kind === "lnk") void shell.openPath(l.id);
+    else if (l.kind === "aumid") spawn("explorer.exe", [`shell:AppsFolder\\${l.id}`], { detached: true, stdio: "ignore" }).unref();
+    else if (existsSync(l.id)) spawn(l.id, [], { detached: true, stdio: "ignore" }).unref();
   } catch {
-    void shell.openPath(path);
+    /* nothing to do */
   }
 }
 
-function setPins(list: string[]) {
-  store().updateSettings({ dockPinned: list });
-  void refresh(true);
+function byKey(key: unknown) {
+  return typeof key === "string" ? apps.find((a) => a.key === key) : undefined;
 }
 
-/** The path must be one the dock itself listed; the renderer can't make us launch or pin arbitrary files. */
-const isKnown = (path: unknown): path is string => typeof path === "string" && lastJson.includes(JSON.stringify(path).slice(1, -1));
+function open(a: (typeof apps)[number], forceNew = false) {
+  if (a.hwnd && !forceNew) void helper("focus", a.hwnd);
+  else launch(a.launch);
+}
 
-function showMenu(path: string, hwnd: string | undefined, pinned: boolean) {
+function showMenu(a: (typeof apps)[number]) {
   const items: Electron.MenuItemConstructorOptions[] = [
-    { label: "Open", click: () => (hwnd ? focusWindow(hwnd) : launch(path)) },
-    { label: "Open new window", click: () => launch(path), visible: !!hwnd },
+    { label: a.running ? "Show" : "Open", click: () => open(a) },
+    { label: "New window", click: () => open(a, true), visible: a.running },
     { type: "separator" },
-    pinned
-      ? { label: "Remove from Dock", click: () => setPins(pins().filter((p) => p.toLowerCase() !== path.toLowerCase())) }
-      : { label: "Keep in Dock", click: () => setPins([...pins(), path]) },
-    { label: "Show in folder", click: () => shell.showItemInFolder(path) },
+    { label: "Show in folder", click: () => a.folder && shell.showItemInFolder(a.folder), visible: !!a.folder },
+    { label: "Quit", click: () => a.hwnd && void helper("close", a.hwnd), visible: !!a.hwnd },
   ];
   Menu.buildFromTemplate(items).popup({ window: win ?? undefined });
 }
 
 /* ---------- window ---------- */
 
-function place(width: number) {
+let baseWidth = 480;
+function place(width = baseWidth) {
   if (!win || win.isDestroyed()) return;
+  baseWidth = width;
   const d = screen.getPrimaryDisplay();
-  const w = Math.min(Math.max(120, Math.round(width)), d.bounds.width - 40);
-  win.setBounds({
-    x: Math.round(d.bounds.x + (d.bounds.width - w) / 2),
-    y: d.bounds.y + d.bounds.height - DOCK_H - MARGIN,
-    width: w,
-    height: DOCK_H,
-  });
+  // Magnified icons make the pill wider than its resting width, so the window gets some slack.
+  const w = Math.min(Math.max(160, Math.round(width + sizeSetting() * 2.4)), d.bounds.width - 20);
+  const h = dockH();
+  win.setBounds({ x: Math.round(d.bounds.x + (d.bounds.width - w) / 2), y: d.bounds.y + d.bounds.height - h - MARGIN, width: w, height: h });
 }
 
 function createDock() {
   win = new BrowserWindow({
     width: 480,
-    height: DOCK_H,
+    height: dockH(),
     frame: false,
     transparent: true,
     backgroundColor: "#00000000",
@@ -274,7 +340,7 @@ function createDock() {
   win.setContentProtection(store().getSettings().hideFromCapture);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
-  place(480);
+  place();
   const dev = process.env.ELECTRON_RENDERER_URL;
   if (dev) win.loadURL(`${dev}/dock.html`);
   else win.loadFile(join(__dirname, "../renderer/dock.html"));
@@ -286,7 +352,14 @@ function createDock() {
   });
 }
 
-const onDisplay = () => setTimeout(() => place(win?.getBounds().width ?? 480), 250);
+const onDisplay = () => setTimeout(() => place(), 250);
+
+/** The icon size changed in Settings. */
+export function dockConfigChanged() {
+  if (!win) return;
+  place();
+  sendState();
+}
 
 let enabled = false;
 
@@ -327,14 +400,13 @@ export const area: ToolArea = {
       if (typeof w === "number" && Number.isFinite(w)) place(w);
     });
     handle("tool:dock:ready", () => void refresh(true));
-    handle("tool:dock:open", (_e, path: unknown, hwnd: unknown) => {
-      if (!isKnown(path)) return;
-      if (typeof hwnd === "string" && hwnd) focusWindow(hwnd);
-      else launch(path);
+    handle("tool:dock:open", (_e, key: unknown) => {
+      const a = byKey(key);
+      if (a) open(a);
     });
-    handle("tool:dock:menu", (_e, path: unknown, hwnd: unknown, pinned: unknown) => {
-      if (!isKnown(path)) return;
-      showMenu(path, typeof hwnd === "string" ? hwnd : undefined, pinned === true);
+    handle("tool:dock:menu", (_e, key: unknown) => {
+      const a = byKey(key);
+      if (a) showMenu(a);
     });
   },
 };

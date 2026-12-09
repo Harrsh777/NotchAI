@@ -34,7 +34,7 @@ async function share(file: { name: string; data: Buffer }, settings: Record<stri
 
 test("a file becomes a public link with a random token, and the page shows it", async () => {
   const s = await share({ name: "Invoice March.pdf", data: PDF }, { expires: "24h" });
-  assert.match(s.url, /^https:\/\/share\.test\/s\/[A-Za-z0-9_-]{22}$/);
+  assert.match(s.url, /^https:\/\/share\.test\/s\/[A-Za-z0-9_-]{11}$/);
   assert.equal(s.summary.status, "active");
   assert.equal(s.summary.preview, "pdf");
   // The owner's view and the public link never reveal storage keys.

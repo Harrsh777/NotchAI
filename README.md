@@ -2,6 +2,34 @@
 
 A Dynamic-Island-style notch for Windows that sits under your webcam: a voice-following teleprompter, an AI copilot (Luma), quick voice notes and now-playing controls. Invisible to screen shares and recordings.
 
+## Features
+
+- **Voice-follow teleprompter:** your script scrolls as you speak, tolerant of ad-libs and skipped lines.
+- **Luma, the AI copilot:** chat, voice and screen context. Say "Hey Luma" (opt-in, offline wake word), or bring your own Claude, OpenAI, Gemini or OpenAI-compatible model.
+- **A board of tiles:** swipe through weather, timer, reminders, to-dos, clipboard history, calculator, colour picker, QR codes, clock, pet, now playing, mirror and more, or build your own tile.
+- **System monitor (new):** live CPU, memory and GPU usage with history graphs.
+- **macOS-style dock (new):** floating dock of pinned and running apps. While it is on, the Windows taskbar auto-hides, and it is restored when you switch the dock off.
+- **Wallpapers (new):** pick a bundled wallpaper from the notch to set it as your desktop picture; the notch recolours itself to match.
+- **Smart screen recording (new):** record your screen and get a professionally framed video without editing. A virtual camera follows your pointer and eases in 1.2×–1.6× on whatever you click, type in or scroll, then drifts back out; random pointer wandering is ignored. Optional cursor highlight with click ripples, motion blur, and 1080p / 1440p / 4K output. The untouched original is saved next to the edited video. Start it from the Record tile or with `Ctrl+Alt+R`.
+- **NotchDrop:** drop a file on the notch to convert, compress, OCR, remove backgrounds, zip, summarise, translate or transcribe it.
+- **Capture tools:** screenshots, grab text from the screen, and search what you captured.
+- **Now playing and calendar:** media controls and your next meeting in the notch.
+- **Mailbox:** connect Gmail, Outlook, Yahoo, iCloud or any SMTP/IMAP server with an app password. Send mail with attachments, and see the emails that matter, sorted on your PC (optional AI refinement). Passwords are encrypted with the OS keystore.
+- **Invisible on screen share:** the notch is excluded from recordings and screen shares.
+- **Accounts and sync:** scripts, notes and settings follow your account.
+
+### Plans
+
+| | Free | Pro | Enterprise |
+|---|---|---|---|
+| Every feature | yes | yes | yes |
+| AI chats per day | 30 | 150 | 600 |
+| NotchDrop AI requests per day | 1,500 | 7,500 | 30,000 |
+| Voice sessions per day | 600 | 3,000 | 12,000 |
+| Price | Free | Monthly or yearly subscription (price shown at checkout) | Contact sales |
+
+Daily limits are the server defaults (`CHAT_PER_DAY`, `TASK_PER_DAY`, `VOICE_PER_DAY`) multiplied by `PRO_LIMIT_MULTIPLIER` (5) and `ENTERPRISE_LIMIT_MULTIPLIER` (20). Payments go through Razorpay; see [Billing](#billing-razorpay).
+
 ## Run it
 
 ```bash
@@ -20,11 +48,19 @@ The notch appears at the top-centre of your built-in screen. Hover it, or use th
 | `Ctrl+Alt+↑ / ↓` | Teleprompter pace |
 | `Ctrl+Alt+A` | Ask Luma by voice (auto-sends when you stop talking) |
 | `Ctrl+Alt+J` | Quick note (dictate) |
+| `Ctrl+Alt+R` | Start / stop screen recording |
 | `Ctrl+Alt+H` | Hide / show NotchAI |
 
 The app can also be driven from the command line, e.g. from a Stream Deck: `NotchAI.exe --command=prompter` (`home`, `prompter`, `prompter-playpause`, `ask`, `note`, `collapse`, `studio`, `hide`, `show`).
 
 Other scripts: `npm run typecheck`, `npm test -w apps/desktop`, `npm run build`, `npm run dist -w apps/desktop` (Windows installer).
+
+### Releasing a new version
+
+1. Bump `version` in `apps/desktop/package.json` and run `npm run dist -w apps/desktop`.
+2. `node infra/upload-installer.mjs` uploads the newest installer to S3 as `NotchAI-Setup-<version>.exe` and as the stable `NotchAI-Setup-latest.exe`, and invalidates that path in CloudFront.
+3. The website's download button points at `<site>/downloads/NotchAI-Setup-latest.exe`, so it needs no change per release. On Vercel, set the project's Root Directory to `notchbot` and `NEXT_PUBLIC_DOWNLOAD_URL` to that URL. `node infra/deploy-site.mjs` publishes the S3/CloudFront copy of the site.
+4. Optional: set `NEXT_PUBLIC_PRICE_PRO_MONTHLY` and `NEXT_PUBLIC_PRICE_PRO_YEARLY` so the landing page shows the Pro price.
 
 ## Architecture
 
@@ -46,6 +82,10 @@ apps/desktop  Electron app
 - **Chat (built-in):** main process → server → Bedrock. The client token stays in the main process. The server logs request metadata only, never content.
 - **Webcam placement:** Electron's `Display.internal` picks the built-in screen; a per-display offset in Settings lines the notch up with the lens.
 - **Screen-share invisibility:** `setContentProtection` → `WDA_EXCLUDEFROMCAPTURE` (Windows 10 2004+).
+- **System tile:** `main/tools/sysmon.ts` samples CPU (from `os.cpus()` deltas) and memory in the main process. GPU comes from the Windows "GPU Engine" and "GPU Adapter Memory" performance counters via PowerShell (about 4 s per read, so it runs in the background and the last value is reported), or `nvidia-smi` on Linux. The tile polls only while it is on screen.
+- **Dock:** `main/tools/dock.ts` plus the `dock.html` renderer. A transparent always-on-top window sits at the bottom of the primary display and lists pinned apps (setting `dockPinned`; defaults to Explorer, Edge, Chrome, Firefox, Notepad and Calculator when installed) and running apps (`Get-Process` windows, icons from `app.getFileIcon`). Turning it on sets the taskbar to auto-hide through `SHAppBarMessage` and saves the previous state to `taskbar-state.json` in the user data folder; it is restored when the dock is turned off, on quit, and on the next start after a crash. Toggle it in Studio → Settings → General.
+- **Wallpapers:** the images in `apps/desktop/resources/wallpapers/` (`wallpaperN.png`) are shipped as extra resources. Clicking one copies it to the user data folder and sets it with `SystemParametersInfo`; a downscaled copy is used to pick the notch accent colour. To add one, drop a `wallpaperN.png` in that folder.
+- **Smart screen recording:** capture and "virtual camera" are separate. A hidden recorder window (`renderer/src/recorder/main.ts`) captures the screen with `getDisplayMedia` (granted only to that window, for the screen under the pointer) and records the untouched stream as `… (original).mp4`. Every frame, a `Camera` (`shared/camera.ts`, pure and unit-tested in `test/camera.test.ts`) picks a viewport of that stream, which is drawn to an output canvas with eased motion, light motion blur and the cursor highlight, and recorded as the edited video. The main process (`main/tools/recorder.ts`) feeds it the pointer position (60 Hz) and, from `resources/input-helper.ps1` (Windows low-level hooks), clicks, scrolling and "a key was pressed". The helper never reads which key; typing only tells the camera to stay on the field you clicked. Nothing is uploaded; files go to Videos → NotchAI together with a small `.events.json` of the pointer trail. With every effect off, only the plain capture is saved.
 - **Now playing:** `resources/media-helper.ps1` bridges Windows Global System Media Transport Controls (Spotify, browsers, etc.).
 - **Liquid Glass theme:** the notch samples the screen behind it and refracts it in a WebGL shader, with edge lensing, a frosted blur, chromatic dispersion and a specular rim (`notch/LiquidGlass.tsx`). Sampling uses `getDisplayMedia`, which is allowed only for the notch window and only while the notch is excluded from capture. If capture isn't available, the notch falls back to a static frosted look.
 - **"Hey Luma":** opt-in (Settings → “Hey Luma”). `resources/wake-helper.ps1` runs the *offline* Windows speech recognizer (System.Speech), with a wake grammar competing against dictation so ordinary speech doesn't trigger it. Nothing leaves the PC until the phrase is heard (`main/wake.ts`).
@@ -130,6 +170,6 @@ Signing removes the "unknown publisher" warning. With an OV certificate, SmartSc
 
 - **Email sending limits:** Cognito's built-in sender allows about 50 emails per day. For launch, verify a sending domain in Amazon SES, request production access, and switch the user pool to SES.
 - **A custom domain** (for example notchbot.com) for the website and API, so links and the installer URL are branded.
-- **Publishing the installer:** `npm run dist -w apps/desktop` builds it, but it is unsigned, and it isn't uploaded or linked from the website yet.
+- **Signed installer:** the published installer is unsigned, so Windows SmartScreen warns on install.
 - A real signing certificate or Trusted Signing account. The build is ready for one.
 - Auto-update (electron-updater), a per-user storage quota, and Meeting mode (live captions and summaries).

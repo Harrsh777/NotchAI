@@ -3,6 +3,9 @@ import type { DropSettings } from "./drop";
 
 export type Theme = "midnight" | "graphite" | "glass" | "liquid";
 export type Accent = "amber" | "violet" | "cyan" | "rose" | "lime";
+/** Look of the bottom dock: glass shelf, plus animated variants. */
+export type DockStyle = "glass" | "midnight" | "snow" | "aurora" | "ember" | "neon" | "stars";
+export const DOCK_STYLES: DockStyle[] = ["glass", "midnight", "snow", "aurora", "ember", "neon", "stars"];
 export type AssistantMode = "general" | "creator" | "professional" | "developer" | "student" | "interview";
 
 export interface PrompterSettings {
@@ -76,8 +79,10 @@ export interface Settings {
   tourDone: boolean;
   /** macOS-style dock at the bottom of the screen; the Windows taskbar auto-hides while it is on. */
   dock: boolean;
-  /** Executable paths pinned to the dock (empty = sensible defaults). */
-  dockPinned: string[];
+  /** Icon size of the dock in px (32-72). The pinned apps are the ones pinned to the Windows taskbar. */
+  dockSize: number;
+  /** Look and animation of the dock. */
+  dockStyle: DockStyle;
   layout: LayoutSettings;
   drop: DropSettings;
 }
@@ -284,7 +289,7 @@ export type NotchCommand =
   | { type: "open-tool"; tool: string }
   | { type: "collapse" };
 
-export type StudioSection = "scripts" | "notes" | "history" | "share" | "mail" | "account" | "billing" | "settings" | "help";
+export type StudioSection = "scripts" | "notes" | "history" | "share" | "mail" | "inbox" | "account" | "billing" | "settings" | "help";
 
 export const DEFAULT_SETTINGS: Settings = {
   displayId: null,
@@ -305,7 +310,8 @@ export const DEFAULT_SETTINGS: Settings = {
   wakeWord: false,
   tourDone: false,
   dock: false,
-  dockPinned: [],
+  dockSize: 44,
+  dockStyle: "snow",
   layout: {
     preset: "full",
     widgets: PRESET_WIDGETS.full,

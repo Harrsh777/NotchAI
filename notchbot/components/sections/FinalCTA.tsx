@@ -54,7 +54,7 @@ export function FinalCTA() {
       </div>
 
       <div className="relative mx-auto max-w-[1240px] text-center">
-        <p className="eyebrow">08 — Get NotchAI</p>
+        <p className="eyebrow">10 — Get NotchAI</p>
         <h2 id="cta-title" className="display mx-auto mt-5 max-w-[1100px] text-[clamp(48px,8.4vw,136px)]">
           {words.map((w, i) => (
             <span key={i} className="mr-[0.22em] overflow-hidden pb-[0.08em] align-top last:mr-0" style={{ display: "inline-block" }}>

@@ -32,7 +32,8 @@ import { captureActiveScreen } from "./screenshot";
 import { cancelSubscription, getBilling, openExternal, subscribe as subscribeBilling } from "./billing";
 import { initDrop, registerDropIpc } from "./drop";
 import { registerToolIpc, toolShortcuts } from "./tools";
-import { dockRecover, dockShutdown, setDockEnabled } from "./tools/dock";
+import { recorderShutdown } from "./tools/recorder";
+import { dockConfigChanged, dockRecover, dockShutdown, setDockEnabled } from "./tools/dock";
 import { registerShareMailIpc } from "./share/ipc";
 import type { AssistantMode, ChatTurn, Conversation, DeepPartial, NotchCommand, ProviderId, Settings, StudioSection } from "../shared/types";
 
@@ -91,8 +92,6 @@ const SHORTCUTS: { accelerator: string; label: string; run: () => void }[] = [
   { accelerator: "Control+Alt+Down", label: "Teleprompter slower", run: () => sendNotchCommand({ type: "prompter-speed", delta: -10 }) },
   { accelerator: "Control+Alt+A", label: "Ask AI (voice)", run: () => sendNotchCommand({ type: "ask" }) },
   { accelerator: "Control+Alt+J", label: "Quick note (dictate)", run: () => sendNotchCommand({ type: "note" }) },
-  { accelerator: "Control+Alt+F", label: "Search files, folders and tools", run: () => sendNotchCommand({ type: "open-tool", tool: "search" }) },
-  ...toolShortcuts,
   { accelerator: "Control+Alt+F", label: "Search files, folders and tools", run: () => sendNotchCommand({ type: "open-tool", tool: "search" }) },
   ...toolShortcuts,
   { accelerator: "Control+Alt+H", label: "Hide / show NotchAI", run: () => setNotchVisible(!isNotchVisible()) },
@@ -179,6 +178,7 @@ function applySettings(next: Settings) {
   if (prev.hideFromCapture !== next.hideFromCapture) applyCaptureProtection(next.hideFromCapture);
   if (prev.displayId !== next.displayId || JSON.stringify(prev.calibration) !== JSON.stringify(next.calibration)) positionNotch();
   if (prev.dock !== next.dock) void setDockEnabled(next.dock);
+  else if (prev.dockSize !== next.dockSize || prev.dockStyle !== next.dockStyle) dockConfigChanged();
   if (prev.launchAtLogin !== next.launchAtLogin) applyLoginItem(next.launchAtLogin);
   if (prev.wakeWord !== next.wakeWord || (next.wakeWord && prev.language !== next.language)) {
     if (prev.language !== next.language) setWakeEnabled(false, next.language);
@@ -445,4 +445,5 @@ app.on("will-quit", () => {
   stopWake();
   stopCalendar();
   dockShutdown();
+  recorderShutdown();
 });

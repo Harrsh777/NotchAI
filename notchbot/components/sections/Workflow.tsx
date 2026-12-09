@@ -40,7 +40,7 @@ export function Workflow() {
       <div className="mx-auto max-w-[1240px]">
         <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div>
-            <p className="eyebrow">06 — Built for your workflow</p>
+            <p className="eyebrow">07 — Built for your workflow</p>
             <h2 id="wf-title" className="display mt-4 text-[clamp(42px,6vw,92px)]">Fits into the way<br /><span className="text-chrome">you work.</span></h2>
           </div>
           <p className="max-w-[380px] text-[17px] leading-relaxed text-mute">Hover a card — each notch opens to show how it helps that kind of day.</p>

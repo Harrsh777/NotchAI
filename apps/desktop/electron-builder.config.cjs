@@ -67,6 +67,8 @@ module.exports = {
     { from: "resources/tray.png", to: "tray.png" },
     { from: "resources/tray@2x.png", to: "tray@2x.png" },
     { from: "resources/wallpapers", to: "wallpapers" },
+    { from: "resources/dock-helper.ps1", to: "dock-helper.ps1" },
+    { from: "resources/input-helper.ps1", to: "input-helper.ps1" },
   ],
   npmRebuild: false,
   win: {

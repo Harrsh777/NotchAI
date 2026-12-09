@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AudioLines,
   Cloud,
+  AppWindow,
   LogOut,
   ShieldCheck,
   UserRound,
@@ -18,6 +19,7 @@ import {
   Copy,
   Download,
   FileUp,
+  Inbox,
   Keyboard,
   LayoutDashboard,
   Mic,
@@ -36,7 +38,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { OCR_LANGUAGES, TRANSLATE_LANGUAGES, type DropUsageSummary } from "../../../shared/drop";
-import type { AccountUser, Accent, ActivityEvent, AssistantMode, AuthState, Conversation, DisplayInfo, HealthInfo, Note, Script, Settings, StoreSnapshot, StudioSection, Theme, WakeState } from "../../../shared/types";
+import type { AccountUser, Accent, ActivityEvent, AssistantMode, AuthState, Conversation, DisplayInfo, DockStyle, HealthInfo, Note, Script, Settings, StoreSnapshot, StudioSection, Theme, WakeState } from "../../../shared/types";
 import { applyTheme, useAuth, useCalendar, useStore } from "../lib/hooks";
 import { Onboarding } from "./Onboarding";
 import { Markdown } from "../lib/markdown";
@@ -48,6 +50,7 @@ import { HelpPage } from "./Help";
 import type { PlanId } from "../../../shared/billing";
 import { SharePage } from "./Share";
 import { MailPage } from "./Mail";
+import { InboxPage } from "./Inbox";
 
 export function Studio() {
   const snap = useStore();
@@ -97,7 +100,7 @@ export function Studio() {
       {tour && <Onboarding auth={auth} replay onClose={() => setTour(false)} />}
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark" />
+          <img className="brand-logo" src="./logo.png" alt="" draggable={false} />
           <span>NotchAI</span>
           {plan !== "free" && <span className="brand-plan">{PLAN_LABEL[plan]}</span>}
         </div>
@@ -107,6 +110,7 @@ export function Studio() {
         <div className="nav-label">Share &amp; send</div>
         {nav("share", "Shared links", "teal", <Link2 />)}
         {nav("mail", "Email", "blue", <Mail />)}
+        {nav("inbox", "Mailbox", "red", <Inbox />)}
         <div className="nav-label">General</div>
         {nav("account", "Account", "blue", <UserRound />)}
         {nav("billing", "Billing", "green", <CreditCard />)}
@@ -130,6 +134,7 @@ export function Studio() {
         {section === "history" && <HistoryPage conversations={snap.conversations} saving={snap.settings.saveHistory} />}
         {section === "share" && <SharePage />}
         {section === "mail" && <MailPage />}
+        {section === "inbox" && <InboxPage />}
         {section === "account" && <AccountPage auth={auth} onTour={() => setTour(true)} onBilling={() => go("billing")} plan={plan} />}
         {section === "billing" && <BillingPage onPlan={setPlan} />}
         {section === "settings" && <SettingsPage settings={snap.settings} welcome={!!nonce.welcome} focus={nonce.focus} />}
@@ -477,6 +482,15 @@ const THEMES: { id: Theme; label: string }[] = [
   { id: "glass", label: "Glass" },
   { id: "liquid", label: "Liquid Glass" },
 ];
+const DOCK_LOOKS: { id: DockStyle; label: string }[] = [
+  { id: "glass", label: "Glass" },
+  { id: "midnight", label: "Midnight" },
+  { id: "snow", label: "Snow" },
+  { id: "aurora", label: "Aurora" },
+  { id: "ember", label: "Ember" },
+  { id: "neon", label: "Neon" },
+  { id: "stars", label: "Stars" },
+];
 const ACCENTS: Accent[] = ["amber", "violet", "cyan", "rose", "lime"];
 const LANGUAGES: [string, string][] = [
   ["en-US", "English (US)"],
@@ -503,14 +517,48 @@ const MODES: [AssistantMode, string][] = [
   ["interview", "Interview practice"],
 ];
 
+type SettingsTab = "general" | "notch" | "dock" | "ai" | "prompter" | "privacy" | "shortcuts";
+const SETTINGS_TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
+  { id: "general", label: "General", icon: <Settings2 size={14} /> },
+  { id: "notch", label: "Notch", icon: <MonitorSmartphone size={14} /> },
+  { id: "dock", label: "Dock", icon: <AppWindow size={14} /> },
+  { id: "ai", label: "AI & Voice", icon: <Sparkles size={14} /> },
+  { id: "prompter", label: "Teleprompter", icon: <ScrollText size={14} /> },
+  { id: "privacy", label: "Privacy", icon: <Shield size={14} /> },
+  { id: "shortcuts", label: "Shortcuts", icon: <Keyboard size={14} /> },
+];
+/** Which tab holds each deep-linkable card. */
+const TAB_OF_CARD: Record<string, SettingsTab> = { layout: "notch", ai: "ai", notchdrop: "ai", wake: "ai", calendar: "general", shortcuts: "shortcuts", dock: "dock" };
+
 function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; welcome: boolean; focus?: string }) {
   const [wake, setWake] = useState<WakeState>({ state: "off" });
   useEffect(() => {
     window.notch.wake.status().then(setWake);
     return window.notch.wake.onChange(setWake);
   }, []);
+  const [tab, setTabState] = useState<SettingsTab>(() => {
+    try {
+      const t = localStorage.getItem("notchai.settingsTab") as SettingsTab | null;
+      return t && SETTINGS_TABS.some((x) => x.id === t) ? t : "general";
+    } catch {
+      return "general";
+    }
+  });
+  const setTab = (t: SettingsTab) => {
+    setTabState(t);
+    try {
+      localStorage.setItem("notchai.settingsTab", t);
+    } catch {
+      /* storage unavailable */
+    }
+  };
+  // A deep link (e.g. "open the AI settings") switches to the tab that holds that card, then scrolls to it.
   useEffect(() => {
-    if (focus) document.getElementById(focus)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!focus) return;
+    const t = TAB_OF_CARD[focus];
+    if (t) setTab(t);
+    const id = setTimeout(() => document.getElementById(focus)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    return () => clearTimeout(id);
   }, [focus]);
   const update = window.notch.store.updateSettings;
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
@@ -542,6 +590,15 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
         </div>
       </header>
 
+      <nav className="set-tabs" role="tablist" aria-label="Settings sections">
+        {SETTINGS_TABS.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>
+            {t.icon}
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
       {welcome && (
         <div className="welcome">
           <Sparkles size={18} className="accent" />
@@ -552,250 +609,298 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
         </div>
       )}
 
-      <Card icon={<MonitorSmartphone />} tone="graphite" title="Notch & camera">
-        <Row label="Screen" hint="The notch sits on the screen with your webcam. Automatic picks your laptop's built-in display.">
-          <select value={s.displayId ?? "auto"} onChange={(e) => update({ displayId: e.target.value === "auto" ? null : Number(e.target.value) })}>
-            <option value="auto">Automatic (built-in screen)</option>
-            {displays.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.label} — {d.bounds.width}×{d.bounds.height}
-                {d.internal ? " · built-in" : ""}
-                {d.primary ? " · primary" : ""}
-              </option>
-            ))}
-          </select>
-        </Row>
-        <Row label="Line up with camera" hint="Nudge the notch until it sits directly under your lens.">
-          <div className="row">
-            <input type="range" min={-400} max={400} step={2} value={cal.x} onChange={(e) => setCal({ x: Number(e.target.value) })} />
-            <span className="value">{cal.x > 0 ? `+${cal.x}` : cal.x}px</span>
-            <button className="btn sm" onClick={() => setCal({ x: 0, y: 0 })} disabled={!cal.x && !cal.y}>
-              Center
-            </button>
-          </div>
-        </Row>
-        <Row label="Open on hover" hint="Expand the notch when the pointer rests on it.">
-          <Toggle on={s.hoverToExpand} onChange={(v) => update({ hoverToExpand: v })} />
-        </Row>
-      </Card>
-
-      <Card icon={<Shield />} tone="blue" title="Privacy">
-        <Row label="Hide from screen share & recordings" hint="Teams, Zoom, Meet, OBS and screenshots won't see the notch. Only you will.">
-          <Toggle on={s.hideFromCapture} onChange={(v) => update({ hideFromCapture: v })} />
-        </Row>
-        <Row
-          label="Microphone"
-          hint="Audio is streamed to Amazon Transcribe only while the glow is on (teleprompter voice follow, Ask Luma, dictation). Nothing is recorded or stored."
-        >
-          <span className="pill-note">
-            <Mic size={12} /> On demand only
-          </span>
-        </Row>
-        <Row label="Save Luma conversations" hint="Kept on this PC only, so you can continue them later from History. Turning this off deletes saved conversations.">
-          <Toggle on={s.saveHistory} onChange={(v) => update({ saveHistory: v })} />
-        </Row>
-        <Row label="Delete all data" hint="Removes every script, note, conversation, setting, API key and calendar link stored on this PC.">
-          <button className="btn danger" onClick={() => window.notch.store.deleteAll()}>
-            <Trash2 size={14} /> Delete everything
-          </button>
-        </Row>
-      </Card>
-
-      <Card icon={<Palette />} tone="purple" title="Appearance">
-        <Row
-          label="Theme"
-          hint={
-            s.theme === "liquid"
-              ? s.hideFromCapture
-                ? "Liquid Glass bends the real desktop behind the notch. Rendering stays on your GPU; nothing is recorded."
-                : "Liquid Glass needs “Hide from screen share & recordings” on; until then it shows frosted glass."
-              : undefined
-          }
-        >
-          <div className="segmented">
-            {THEMES.map((t) => (
-              <button key={t.id} className={s.theme === t.id ? "on" : ""} onClick={() => update({ theme: t.id })}>
-                {t.label}
+      {tab === "notch" && (
+        <Card icon={<MonitorSmartphone />} tone="graphite" title="Notch & camera">
+          <Row label="Screen" hint="The notch sits on the screen with your webcam. Automatic picks your laptop's built-in display.">
+            <select value={s.displayId ?? "auto"} onChange={(e) => update({ displayId: e.target.value === "auto" ? null : Number(e.target.value) })}>
+              <option value="auto">Automatic (built-in screen)</option>
+              {displays.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label} — {d.bounds.width}×{d.bounds.height}
+                  {d.internal ? " · built-in" : ""}
+                  {d.primary ? " · primary" : ""}
+                </option>
+              ))}
+            </select>
+          </Row>
+          <Row label="Line up with camera" hint="Nudge the notch until it sits directly under your lens.">
+            <div className="row">
+              <input type="range" min={-400} max={400} step={2} value={cal.x} onChange={(e) => setCal({ x: Number(e.target.value) })} />
+              <span className="value">{cal.x > 0 ? `+${cal.x}` : cal.x}px</span>
+              <button className="btn sm" onClick={() => setCal({ x: 0, y: 0 })} disabled={!cal.x && !cal.y}>
+                Center
               </button>
-            ))}
-          </div>
-        </Row>
-        <Row label="Accent" hint="Used for the voice glow and highlights.">
-          <div className="swatches">
-            {ACCENTS.map((a) => (
-              <button key={a} data-accent={a} className={`swatch ${s.accent === a ? "on" : ""}`} onClick={() => update({ accent: a })} title={a} />
-            ))}
-          </div>
-        </Row>
-        <Row label={s.theme === "liquid" ? "Glass tint" : "Opacity"}>
-          <div className="row">
-            <input type="range" min={0.6} max={1} step={0.02} value={s.opacity} onChange={(e) => update({ opacity: Number(e.target.value) })} />
-            <span className="value">{Math.round(s.opacity * 100)}%</span>
-          </div>
-        </Row>
-      </Card>
+            </div>
+          </Row>
+          <Row label="Open on hover" hint="Expand the notch when the pointer rests on it.">
+            <Toggle on={s.hoverToExpand} onChange={(v) => update({ hoverToExpand: v })} />
+          </Row>
+        </Card>
+      )}
 
-      <Card id="layout" icon={<LayoutDashboard />} tone="mint" title="Notch layout">
-        <LayoutSettings s={s} />
-      </Card>
-
-      <Card icon={<ScrollText />} tone="orange" title="Teleprompter">
-        <Row label="Voice follow" hint="Scrolls as you speak, waits when you pause, catches up if you skip ahead.">
-          <Toggle on={s.prompter.voiceFollow} onChange={(v) => update({ prompter: { voiceFollow: v } })} />
-        </Row>
-        <Row label="Pace without voice follow">
-          <div className="row">
-            <input type="range" min={60} max={260} step={5} value={s.prompter.wpm} onChange={(e) => update({ prompter: { wpm: Number(e.target.value) } })} />
-            <span className="value">{s.prompter.wpm} wpm</span>
-          </div>
-        </Row>
-        <Row label="Text size">
-          <div className="row">
-            <input type="range" min={16} max={48} step={1} value={s.prompter.fontSize} onChange={(e) => update({ prompter: { fontSize: Number(e.target.value) } })} />
-            <span className="value">{s.prompter.fontSize}px</span>
-          </div>
-        </Row>
-        <Row label="Alignment">
-          <div className="segmented">
-            {(["left", "center"] as const).map((a) => (
-              <button key={a} className={s.prompter.align === a ? "on" : ""} onClick={() => update({ prompter: { align: a } })}>
-                {a === "left" ? "Left" : "Center"}
-              </button>
-            ))}
-          </div>
-        </Row>
-        <Row label="Width">
-          <div className="segmented">
-            {(["compact", "wide"] as const).map((w) => (
-              <button key={w} className={s.prompter.width === w ? "on" : ""} onClick={() => update({ prompter: { width: w } })}>
-                {w === "compact" ? "Compact" : "Wide"}
-              </button>
-            ))}
-          </div>
-        </Row>
-        <Row label="Countdown">
-          <div className="segmented">
-            {[0, 3, 5].map((c) => (
-              <button key={c} className={s.prompter.countdown === c ? "on" : ""} onClick={() => update({ prompter: { countdown: c } })}>
-                {c ? `${c}s` : "Off"}
-              </button>
-            ))}
-          </div>
-        </Row>
-        <Row label="Mirror text" hint="For beam-splitter teleprompter glass.">
-          <Toggle on={s.prompter.mirror} onChange={(v) => update({ prompter: { mirror: v } })} />
-        </Row>
-      </Card>
-
-      <Card id="ai" icon={<Sparkles />} tone="indigo" title="AI model">
-        <ProviderSettings settings={s} />
-      </Card>
-
-      <Card id="notchdrop" icon={<FileUp />} tone="teal" title="NotchDrop">
-        <DropSettingsPanel s={s} />
-      </Card>
-
-      <Card id="wake" icon={<AudioLines />} tone="pink" title="“Hey Luma”">
-        <Row
-          label="Listen for “Hey Luma”"
-          hint="Uses Windows' built-in offline speech recognition. Listening happens entirely on this PC; nothing is sent anywhere until you say the wake phrase. Try “Hey Luma, set a timer for 10 minutes”."
-        >
-          <Toggle on={s.wakeWord} onChange={(v) => update({ wakeWord: v })} />
-        </Row>
-        {s.wakeWord && (
-          <Row label="Status">
-            <span className={`status ${wake.state === "listening" ? "ok" : wake.state === "error" ? "bad" : ""}`}>
-              {wake.state === "listening" ? <CheckCircle2 size={14} /> : wake.state === "error" ? <XCircle size={14} /> : <RefreshCw size={14} />}
-              {wake.state === "listening" ? "Listening for “Hey Luma”" : wake.state === "error" ? wake.message ?? "Couldn't start" : "Starting…"}
+      {tab === "privacy" && (
+        <Card icon={<Shield />} tone="blue" title="Privacy">
+          <Row label="Hide from screen share & recordings" hint="Teams, Zoom, Meet, OBS and screenshots won't see the notch. Only you will.">
+            <Toggle on={s.hideFromCapture} onChange={(v) => update({ hideFromCapture: v })} />
+          </Row>
+          <Row
+            label="Microphone"
+            hint="Audio is streamed to Amazon Transcribe only while the glow is on (teleprompter voice follow, Ask Luma, dictation). Nothing is recorded or stored."
+          >
+            <span className="pill-note">
+              <Mic size={12} /> On demand only
             </span>
           </Row>
-        )}
-        <Row label="Things you can say" hint="These work typed or spoken, with any AI provider, and run instantly on your PC.">
-          <div className="examples">
-            {["Save this", "Note that the demo moved to Friday", "Set a timer for 5 minutes", "Play lofi beats on Spotify", "Pause the music", "Open Calculator", "Open my notes"].map((x) => (
-              <span key={x} className="pill-note">
-                {x}
-              </span>
-            ))}
-          </div>
-        </Row>
-      </Card>
-
-      <Card id="calendar" icon={<CalendarDays />} tone="red" title="Calendar">
-        <CalendarSettings />
-      </Card>
-
-      <Card icon={<Bot />} tone="green" title="Voice & AI">
-        <Row label="Spoken language">
-          <select value={s.language} onChange={(e) => update({ language: e.target.value })}>
-            {LANGUAGES.map(([code, label]) => (
-              <option key={code} value={code}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </Row>
-        <Row label="Luma's mode" hint="Changes how Luma answers. You can also switch from the notch.">
-          <select value={s.assistantMode} onChange={(e) => update({ assistantMode: e.target.value as AssistantMode })}>
-            {MODES.map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </Row>
-        <Row label="NotchAI cloud" hint="Runs your voice transcription and the built-in AI models. Uses your account, so there's nothing to configure.">
-          <div className="row">
-            <button className="btn sm" onClick={test} disabled={testing}>
-              {testing ? "Testing…" : "Test connection"}
+          <Row label="Save Luma conversations" hint="Kept on this PC only, so you can continue them later from History. Turning this off deletes saved conversations.">
+            <Toggle on={s.saveHistory} onChange={(v) => update({ saveHistory: v })} />
+          </Row>
+          <Row label="Delete all data" hint="Removes every script, note, conversation, setting, API key and calendar link stored on this PC.">
+            <button className="btn danger" onClick={() => window.notch.store.deleteAll()}>
+              <Trash2 size={14} /> Delete everything
             </button>
-            {health &&
-              (health.ok ? (
-                <span className="status ok">
-                  <CheckCircle2 size={14} /> Connected · {health.models?.[0]}
-                </span>
-              ) : (
-                <span className="status bad">
-                  <XCircle size={14} /> {health.error}
+          </Row>
+        </Card>
+      )}
+
+      {tab === "notch" && (
+        <Card icon={<Palette />} tone="purple" title="Appearance">
+          <Row
+            label="Theme"
+            hint={
+              s.theme === "liquid"
+                ? s.hideFromCapture
+                  ? "Liquid Glass bends the real desktop behind the notch. Rendering stays on your GPU; nothing is recorded."
+                  : "Liquid Glass needs “Hide from screen share & recordings” on; until then it shows frosted glass."
+                : undefined
+            }
+          >
+            <div className="segmented">
+              {THEMES.map((t) => (
+                <button key={t.id} className={s.theme === t.id ? "on" : ""} onClick={() => update({ theme: t.id })}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </Row>
+          <Row label="Accent" hint="Used for the voice glow and highlights.">
+            <div className="swatches">
+              {ACCENTS.map((a) => (
+                <button key={a} data-accent={a} className={`swatch ${s.accent === a ? "on" : ""}`} onClick={() => update({ accent: a })} title={a} />
+              ))}
+            </div>
+          </Row>
+          <Row label={s.theme === "liquid" ? "Glass tint" : "Opacity"}>
+            <div className="row">
+              <input type="range" min={0.6} max={1} step={0.02} value={s.opacity} onChange={(e) => update({ opacity: Number(e.target.value) })} />
+              <span className="value">{Math.round(s.opacity * 100)}%</span>
+            </div>
+          </Row>
+        </Card>
+      )}
+
+      {tab === "notch" && (
+        <Card id="layout" icon={<LayoutDashboard />} tone="mint" title="Notch layout">
+          <LayoutSettings s={s} />
+        </Card>
+      )}
+
+      {tab === "prompter" && (
+        <Card icon={<ScrollText />} tone="orange" title="Teleprompter">
+          <Row label="Voice follow" hint="Scrolls as you speak, waits when you pause, catches up if you skip ahead.">
+            <Toggle on={s.prompter.voiceFollow} onChange={(v) => update({ prompter: { voiceFollow: v } })} />
+          </Row>
+          <Row label="Pace without voice follow">
+            <div className="row">
+              <input type="range" min={60} max={260} step={5} value={s.prompter.wpm} onChange={(e) => update({ prompter: { wpm: Number(e.target.value) } })} />
+              <span className="value">{s.prompter.wpm} wpm</span>
+            </div>
+          </Row>
+          <Row label="Text size">
+            <div className="row">
+              <input type="range" min={16} max={48} step={1} value={s.prompter.fontSize} onChange={(e) => update({ prompter: { fontSize: Number(e.target.value) } })} />
+              <span className="value">{s.prompter.fontSize}px</span>
+            </div>
+          </Row>
+          <Row label="Alignment">
+            <div className="segmented">
+              {(["left", "center"] as const).map((a) => (
+                <button key={a} className={s.prompter.align === a ? "on" : ""} onClick={() => update({ prompter: { align: a } })}>
+                  {a === "left" ? "Left" : "Center"}
+                </button>
+              ))}
+            </div>
+          </Row>
+          <Row label="Width">
+            <div className="segmented">
+              {(["compact", "wide"] as const).map((w) => (
+                <button key={w} className={s.prompter.width === w ? "on" : ""} onClick={() => update({ prompter: { width: w } })}>
+                  {w === "compact" ? "Compact" : "Wide"}
+                </button>
+              ))}
+            </div>
+          </Row>
+          <Row label="Countdown">
+            <div className="segmented">
+              {[0, 3, 5].map((c) => (
+                <button key={c} className={s.prompter.countdown === c ? "on" : ""} onClick={() => update({ prompter: { countdown: c } })}>
+                  {c ? `${c}s` : "Off"}
+                </button>
+              ))}
+            </div>
+          </Row>
+          <Row label="Mirror text" hint="For beam-splitter teleprompter glass.">
+            <Toggle on={s.prompter.mirror} onChange={(v) => update({ prompter: { mirror: v } })} />
+          </Row>
+        </Card>
+      )}
+
+      {tab === "ai" && (
+        <Card id="ai" icon={<Sparkles />} tone="indigo" title="AI model">
+          <ProviderSettings settings={s} />
+        </Card>
+      )}
+
+      {tab === "ai" && (
+        <Card id="notchdrop" icon={<FileUp />} tone="teal" title="NotchDrop">
+          <DropSettingsPanel s={s} />
+        </Card>
+      )}
+
+      {tab === "ai" && (
+        <Card id="wake" icon={<AudioLines />} tone="pink" title="“Hey Luma”">
+          <Row
+            label="Listen for “Hey Luma”"
+            hint="Uses Windows' built-in offline speech recognition. Listening happens entirely on this PC; nothing is sent anywhere until you say the wake phrase. Try “Hey Luma, set a timer for 10 minutes”."
+          >
+            <Toggle on={s.wakeWord} onChange={(v) => update({ wakeWord: v })} />
+          </Row>
+          {s.wakeWord && (
+            <Row label="Status">
+              <span className={`status ${wake.state === "listening" ? "ok" : wake.state === "error" ? "bad" : ""}`}>
+                {wake.state === "listening" ? <CheckCircle2 size={14} /> : wake.state === "error" ? <XCircle size={14} /> : <RefreshCw size={14} />}
+                {wake.state === "listening" ? "Listening for “Hey Luma”" : wake.state === "error" ? wake.message ?? "Couldn't start" : "Starting…"}
+              </span>
+            </Row>
+          )}
+          <Row label="Things you can say" hint="These work typed or spoken, with any AI provider, and run instantly on your PC.">
+            <div className="examples">
+              {["Save this", "Note that the demo moved to Friday", "Set a timer for 5 minutes", "Play lofi beats on Spotify", "Pause the music", "Open Calculator", "Open my notes"].map((x) => (
+                <span key={x} className="pill-note">
+                  {x}
                 </span>
               ))}
-          </div>
-        </Row>
-      </Card>
-
-      <Card id="shortcuts" icon={<Keyboard />} tone="gray" title="Keyboard shortcuts">
-        <div className="shortcuts">
-          {shortcuts.map((k) => (
-            <div key={k.accelerator} className="shortcut">
-              <span>{k.label}</span>
-              <span className="keys">
-                {!k.registered && (
-                  <span className="status bad" title="Another app is already using this shortcut">
-                    <TriangleAlert size={12} /> in use
-                  </span>
-                )}
-                {k.accelerator
-                  .replace("Control", "Ctrl")
-                  .split("+")
-                  .map((part) => (
-                    <kbd key={part} className="key">
-                      {part === "Up" ? "↑" : part === "Down" ? "↓" : part}
-                    </kbd>
-                  ))}
-              </span>
             </div>
-          ))}
-        </div>
-      </Card>
+          </Row>
+        </Card>
+      )}
 
-      <Card icon={<Settings2 />} tone="gray" title="General">
-        <Row label="Launch at login" hint="Start NotchAI quietly in the tray when you sign in to Windows.">
-          <Toggle on={s.launchAtLogin} onChange={(v) => update({ launchAtLogin: v })} />
-        </Row>
-        <Row label="macOS-style dock" hint="Show a dock with your pinned and running apps at the bottom of the screen. The Windows taskbar auto-hides while it's on and comes back when you turn it off.">
-          <Toggle on={s.dock} onChange={(v) => update({ dock: v })} />
-        </Row>
-      </Card>
+      {tab === "general" && (
+        <Card id="calendar" icon={<CalendarDays />} tone="red" title="Calendar">
+          <CalendarSettings />
+        </Card>
+      )}
+
+      {tab === "ai" && (
+        <Card icon={<Bot />} tone="green" title="Voice & AI">
+          <Row label="Spoken language">
+            <select value={s.language} onChange={(e) => update({ language: e.target.value })}>
+              {LANGUAGES.map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Row>
+          <Row label="Luma's mode" hint="Changes how Luma answers. You can also switch from the notch.">
+            <select value={s.assistantMode} onChange={(e) => update({ assistantMode: e.target.value as AssistantMode })}>
+              {MODES.map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Row>
+          <Row label="NotchAI cloud" hint="Runs your voice transcription and the built-in AI models. Uses your account, so there's nothing to configure.">
+            <div className="row">
+              <button className="btn sm" onClick={test} disabled={testing}>
+                {testing ? "Testing…" : "Test connection"}
+              </button>
+              {health &&
+                (health.ok ? (
+                  <span className="status ok">
+                    <CheckCircle2 size={14} /> Connected · {health.models?.[0]}
+                  </span>
+                ) : (
+                  <span className="status bad">
+                    <XCircle size={14} /> {health.error}
+                  </span>
+                ))}
+            </div>
+          </Row>
+        </Card>
+      )}
+
+      {tab === "shortcuts" && (
+        <Card id="shortcuts" icon={<Keyboard />} tone="gray" title="Keyboard shortcuts">
+          <div className="shortcuts">
+            {shortcuts.map((k) => (
+              <div key={k.accelerator} className="shortcut">
+                <span>{k.label}</span>
+                <span className="keys">
+                  {!k.registered && (
+                    <span className="status bad" title="Another app is already using this shortcut">
+                      <TriangleAlert size={12} /> in use
+                    </span>
+                  )}
+                  {k.accelerator
+                    .replace("Control", "Ctrl")
+                    .split("+")
+                    .map((part) => (
+                      <kbd key={part} className="key">
+                        {part === "Up" ? "↑" : part === "Down" ? "↓" : part}
+                      </kbd>
+                    ))}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {tab === "dock" && (
+        <Card id="dock" icon={<AppWindow />} tone="blue" title="Dock">
+          <Row label="Show the dock" hint="Show a dock with your pinned and running apps at the bottom of the screen. The Windows taskbar auto-hides while it's on and comes back when you turn it off.">
+            <Toggle on={s.dock} onChange={(v) => update({ dock: v })} />
+          </Row>
+          {s.dock && (
+            <Row label="Style" hint="Glass or Midnight are calm; Snow, Aurora, Ember, Neon and Stars are animated and react when you hover.">
+              <div className="segmented" style={{ flexWrap: "wrap" }}>
+                {DOCK_LOOKS.map((t) => (
+                  <button key={t.id} className={s.dockStyle === t.id ? "on" : ""} onClick={() => update({ dockStyle: t.id })}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </Row>
+          )}
+          {s.dock && (
+            <Row label="Icon size" hint="How big the dock's icons are. It shows the apps you've pinned to the Windows taskbar.">
+              <div className="row">
+                <input type="range" min={32} max={72} step={2} value={s.dockSize} onChange={(e) => update({ dockSize: Number(e.target.value) })} />
+                <span className="value">{s.dockSize}px</span>
+              </div>
+            </Row>
+          )}
+        </Card>
+      )}
+
+      {tab === "general" && (
+        <Card icon={<Settings2 />} tone="gray" title="General">
+          <Row label="Launch at login" hint="Start NotchAI quietly in the tray when you sign in to Windows.">
+            <Toggle on={s.launchAtLogin} onChange={(v) => update({ launchAtLogin: v })} />
+          </Row>
+        </Card>
+      )}
     </div>
   );
 }

@@ -21,7 +21,7 @@ export function Privacy() {
       <div className="grid-lines pointer-events-none absolute inset-0 opacity-50 [mask-image:linear-gradient(to_bottom,transparent,black_30%,black_70%,transparent)]" />
       <div className="relative mx-auto grid max-w-[1240px] items-center gap-14 lg:grid-cols-[1fr_480px]">
         <div>
-          <p className="eyebrow">07 — Privacy</p>
+          <p className="eyebrow">08 — Privacy</p>
           <h2 id="privacy-title" className="display mt-4 text-[clamp(42px,6vw,92px)]">Your screen.<br /><span className="text-chrome">Your control.</span></h2>
           <p className="mt-6 max-w-[520px] text-[18px] leading-relaxed text-mute">
             An assistant that sits by your camera has to earn its place. NotchAI asks before it listens, shows you when it’s working, and lets you decide what’s kept.
