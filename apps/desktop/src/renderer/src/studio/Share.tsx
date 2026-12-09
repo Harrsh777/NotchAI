@@ -15,6 +15,7 @@ const STATUS: Record<ShareStatus, { label: string; tone: "ok" | "warn" | "bad" |
   limit: { label: "Limit reached", tone: "warn" },
   revoked: { label: "Revoked", tone: "bad" },
   deleted: { label: "File removed", tone: "mute" },
+  held: { label: "Switched off (reported)", tone: "bad" },
 };
 
 function KindIcon({ s }: { s: ShareItem }) {
@@ -33,6 +34,19 @@ export function SharePage() {
   const [error, setError] = useState<{ text: string; signIn: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<"all" | "active" | "ended">("all");
+  const [wipe, setWipe] = useState<"idle" | "confirm" | "busy">("idle");
+  const wipeAll = async () => {
+    if (wipe === "idle") {
+      setWipe("confirm");
+      window.setTimeout(() => setWipe((w) => (w === "confirm" ? "idle" : w)), 5000);
+      return;
+    }
+    setWipe("busy");
+    const r = await window.notch.share.removeAll();
+    setWipe("idle");
+    if (r.ok) setShares([]);
+    else setError({ text: r.error, signIn: false });
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -69,6 +83,11 @@ export function SharePage() {
             </button>
           ))}
         </div>
+        {shares && shares.length > 0 && (
+          <button className={`btn sm ${wipe === "confirm" ? "danger" : "ghost"}`} onClick={() => void wipeAll()} disabled={wipe === "busy"}>
+            <Trash2 size={13} /> {wipe === "confirm" ? "Click again to delete everything" : wipe === "busy" ? "Deleting…" : "Delete everything"}
+          </button>
+        )}
         <button className="btn sm" onClick={() => void load()} disabled={loading} aria-label="Refresh">
           <RefreshCw size={13} className={loading ? "spin" : ""} /> Refresh
         </button>

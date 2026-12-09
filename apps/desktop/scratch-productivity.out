@@ -1,0 +1,22 @@
+
+[21628:1209/024324.204:ERROR:net\disk_cache\cache_util_win.cc:64] Unable to move the cache: Access is denied. (0x5)
+[21628:1209/024324.209:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[21628:1209/024324.209:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[21628:1209/024324.209:ERROR:net\disk_cache\cache_util_win.cc:64] Unable to move the cache: Access is denied. (0x5)
+[21628:1209/024324.209:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[21628:1209/024324.209:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[21628:1209/024324.209:ERROR:net\disk_cache\cache_util_win.cc:64] Unable to move the cache: Access is denied. (0x5)
+[21628:1209/024324.209:ERROR:net\disk_cache\cache_util_win.cc:64] Unable to move the cache: Access is denied. (0x5)
+[21628:1209/024324.210:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[21628:1209/024324.210:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[21628:1209/024324.210:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[21628:1209/024324.210:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[21628:1209/024324.296:ERROR:net\disk_cache\cache_util_win.cc:64] Unable to move the cache: Access is denied. (0x5)
+[21628:1209/024324.296:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[21628:1209/024324.296:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+p-home3 ok
+p-reminders ok
+p-todo ok
+p-calc ok
+p-clipboard ok
+p-media-clear ok

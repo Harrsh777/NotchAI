@@ -21,7 +21,7 @@ export interface ShareOptions {
   title?: string;
 }
 
-export type ShareStatus = "pending" | "active" | "expired" | "revoked" | "deleted" | "limit";
+export type ShareStatus = "pending" | "active" | "expired" | "revoked" | "deleted" | "limit" | "held";
 
 export interface ShareItem {
   id: string;

@@ -10,7 +10,7 @@ window.__toolMock['capture:space-thumbs']=(ids)=>({a1:svg('#17803d','photo')});
 window.__toolMock['capture:take-pending']=()=>null;
 window.__toolMock['capture:region']=async()=>({id:'s1',width:1280,height:720,preview:prev});
 window.__toolMock['capture:ocr-state']=()=>({phase:'idle',at:0});
-window.__toolMock['capture:ocr']=()=>({phase:'done',text:'Hello from the screen.\nSecond line of text.',words:8,at:Date.now()});
+window.__toolMock['capture:ocr']=()=>({phase:'done',text:'Hello from the screen. Second line of text.',words:8,at:Date.now()});
 `;
 const open = (name) => `await hoverNotch(); const pg=${JSON.stringify(name)}; let hit=false; const dots=document.querySelectorAll('.dots button'); for(let i=0;i<dots.length&&!hit;i++){dots[i].click();await w(500); for(const t of document.querySelectorAll('.tile')){t.dispatchEvent(new MouseEvent('mouseover',{bubbles:true,relatedTarget:document.body}));await w(30); if(document.querySelector('#flabel').textContent===pg){t.click();hit=true;await w(1100);break}}}`;
 module.exports = [

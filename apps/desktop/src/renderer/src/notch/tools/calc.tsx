@@ -81,7 +81,7 @@ function CalcView() {
       </div>
       <div className="c-main">
         <div className="c-disp">
-          <div className="c-expr">{ex}</div>
+          <div className="c-expr"><span>{ex}</span></div>
           <div className="c-res">{ex ? (r ?? "…") : "0"}</div>
         </div>
         <div className="keys">

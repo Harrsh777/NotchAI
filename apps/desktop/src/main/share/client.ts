@@ -14,6 +14,7 @@ export interface UrlStore {
   get(id: string): string | undefined;
   set(id: string, url: string): void;
   delete(id: string): void;
+  clear(): void;
 }
 
 export interface ShareDeps {
@@ -139,6 +140,12 @@ export class ShareClient {
   async remove(id: string): Promise<void> {
     await this.call(`/v1/share/${encodeURIComponent(id)}`, { method: "DELETE" });
     this.d.urls.delete(id);
+  }
+
+  /** Deletes every file and link this account has in sharing (the "delete everything" button). */
+  async removeAll(): Promise<void> {
+    await this.call("/v1/share", { method: "DELETE" });
+    this.d.urls.clear();
   }
 
   /** A new link for a share this PC no longer has the URL of. The old URL stops working. */

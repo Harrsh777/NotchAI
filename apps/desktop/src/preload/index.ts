@@ -170,6 +170,7 @@ const api = {
     ): Promise<Result<ShareItem>> => ipcRenderer.invoke("share:update", id, patch),
     revoke: (id: string): Promise<Result<ShareItem>> => ipcRenderer.invoke("share:revoke", id),
     remove: (id: string): Promise<Result<void>> => ipcRenderer.invoke("share:delete", id),
+    removeAll: (): Promise<Result<void>> => ipcRenderer.invoke("share:delete-all"),
     newLink: (id: string): Promise<Result<ShareItem>> => ipcRenderer.invoke("share:new-link", id),
     preview: (id: string): Promise<Result<SharePreview>> => ipcRenderer.invoke("share:preview", id),
     copy: (text: string): Promise<void> => ipcRenderer.invoke("share:copy", text),

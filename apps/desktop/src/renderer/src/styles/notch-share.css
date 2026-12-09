@@ -764,3 +764,43 @@
     transition: none;
   }
 }
+
+/* ===== Send to phone: QR code ===== */
+.sh-qr {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  margin: 2px 0 10px;
+  border-radius: 16px;
+  background: var(--fill);
+}
+.sh-qr-code {
+  width: 132px;
+  height: 132px;
+  flex: none;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+}
+.sh-qr-code svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.sh-qr-text {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.sh-qr-text b {
+  font-size: 14px;
+  color: var(--text);
+}
+.sh-qr-note {
+  font-size: 11.5px;
+  color: var(--text-3);
+}

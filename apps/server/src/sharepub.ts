@@ -4,8 +4,9 @@ import { config } from "./config.js";
 import { safeMime, extOf } from "./filetypes.js";
 import { type Request, type Sink } from "./http.js";
 import { checkLimits, hashId } from "./security.js";
-import { checkUnlock, consumeDownload, passwordCookieName, previewKind, recordView, resolveToken, signUnlock, verifyLinkPassword, type EffectiveStatus } from "./share.js";
-import { errorPage, gatePage, pageCsp, viewPage, type ErrorKind } from "./sharepage.js";
+import { checkUnlock, consumeDownload, consumeEgress, passwordCookieName, previewKind, recordView, reportLink, REPORT_REASONS, resolveToken, signUnlock, verifyLinkPassword, type EffectiveStatus, type ReportReason } from "./share.js";
+import { planFor, planMultiplier } from "./billing.js";
+import { errorPage, gatePage, pageCsp, reportPage, viewPage, type ErrorKind } from "./sharepage.js";
 import { objectStore } from "./storage.js";
 
 /**
@@ -36,14 +37,17 @@ function redirect(sink: Sink, status: number, location: string, extra: Record<st
   sink.end();
 }
 
-const ERROR_STATUS: Record<ErrorKind, number> = { expired: 410, revoked: 410, gone: 410, limit: 410, notfound: 404, busy: 429 };
+const ERROR_STATUS: Record<ErrorKind, number> = { expired: 410, revoked: 410, gone: 410, limit: 410, notfound: 404, busy: 429, held: 451, quota: 429 };
 
 function failure(sink: Sink, kind: ErrorKind) {
   const nonce = randomBytes(12).toString("base64");
   html(sink, ERROR_STATUS[kind], errorPage(kind, nonce), nonce);
 }
 
-const kindFor = (s: EffectiveStatus): ErrorKind => (s === "expired" ? "expired" : s === "revoked" ? "revoked" : s === "limit" ? "limit" : "gone");
+/** Paid plans get a bigger daily download allowance. A failed lookup falls back to the free allowance. */
+const egressMultiplier = async (sub: string) => planMultiplier(await planFor(sub).catch(() => "free" as const));
+
+const kindFor = (s: EffectiveStatus): ErrorKind => (s === "expired" ? "expired" : s === "revoked" ? "revoked" : s === "limit" ? "limit" : s === "held" ? "held" : "gone");
 
 function cookies(header: string | undefined) {
   const out: Record<string, string> = {};
@@ -59,7 +63,7 @@ function secureCookie(req: Request) {
 }
 
 export async function handlePublic(req: Request, sink: Sink): Promise<boolean> {
-  const m = /^\/s\/([^/]+)(?:\/(unlock|preview|download))?\/?$/.exec(req.path);
+  const m = /^\/s\/([^/]+)(?:\/(unlock|preview|download|report))?\/?$/.exec(req.path);
   if (!m) return false;
   const [, token, action] = m;
   const visitor = hashId(req.ip);
@@ -84,6 +88,18 @@ export async function handlePublic(req: Request, sink: Sink): Promise<boolean> {
   if (!file || file.status !== "active") {
     failure(sink, "gone");
     return true;
+  }
+
+  // ----- report this file (anyone holding the link, even before a password) -----
+  if (action === "report") {
+    const nonce = randomBytes(12).toString("base64");
+    if (req.method === "GET") return html(sink, 200, reportPage(token, nonce), nonce), true;
+    if (req.method !== "POST") return failure(sink, "notfound"), true;
+    if (await checkLimits("sharereport", visitor)) return html(sink, 429, reportPage(token, nonce, "limited"), nonce), true;
+    const reason = new URLSearchParams(req.body.slice(0, 512)).get("reason") ?? "other";
+    const r = await reportLink(sub, link, (REPORT_REASONS as readonly string[]).includes(reason) ? (reason as ReportReason) : "other", visitor, now);
+    if (r.counted) await audit({ event: r.held ? "share_held" : "share_reported", ip: visitor, ua: req.userAgent, sub, detail: { link: link.id.slice(0, 6), reason } });
+    return html(sink, 200, reportPage(token, nonce, "sent"), nonce), true;
   }
 
   const unlocked = checkUnlock(link, cookies(req.headers.cookie)[passwordCookieName(link)], now);
@@ -132,6 +148,7 @@ export async function handlePublic(req: Request, sink: Sink): Promise<boolean> {
   // ----- inline preview / media (re-checked on every request) -----
   if (action === "preview") {
     if (!preview || preview === "text") return failure(sink, "notfound"), true;
+    if (!(await consumeEgress(sub, file.size, await egressMultiplier(sub), now))) return failure(sink, "quota"), true;
     redirect(sink, 302, await store.presignGet(file.storageKey, { filename: file.name, inline: true, mime, seconds: config.share.previewUrlSeconds }));
     return true;
   }
@@ -139,6 +156,7 @@ export async function handlePublic(req: Request, sink: Sink): Promise<boolean> {
   // ----- download (counted atomically) -----
   if (action === "download") {
     if (!link.allowDownload) return failure(sink, "notfound"), true;
+    if (!(await consumeEgress(sub, file.size, await egressMultiplier(sub), now))) return failure(sink, "quota"), true;
     if (!(await consumeDownload(sub, link, now))) {
       const again = await resolveToken(token, now);
       failure(sink, again.ok ? kindFor(again.status === "active" ? "limit" : again.status) : "notfound");

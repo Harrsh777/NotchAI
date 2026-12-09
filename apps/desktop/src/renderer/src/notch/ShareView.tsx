@@ -1,11 +1,12 @@
 import { motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, CircleAlert, Cloud, Copy, Download, Eye, ExternalLink, Globe2, History, KeyRound, Link2, Loader2, Mail, ShieldCheck, Square, Timer } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, CircleAlert, Cloud, Copy, Download, Eye, ExternalLink, Globe2, History, KeyRound, Link2, Loader2, Mail, QrCode, ShieldCheck, Square, Timer } from "lucide-react";
 import type { DropFile } from "../../../shared/drop";
 import { EXPIRY_CHOICES, formatSize, type Expiry, type ShareItem, type ShareOptions } from "../../../shared/share";
 import { FileChip } from "./Drop";
 import { expiryLabel, permissionSummary, useShareJob } from "./shareHooks";
 import { useNotch } from "./context";
+import { makeQR } from "./tools/qrsvg";
 
 /**
  * NotchShare: turn the dropped file(s) or text into a link. Pick who can do what, press the button, get a link.
@@ -14,7 +15,7 @@ import { useNotch } from "./context";
 
 const focusNotch = () => void window.notch.notch.focus();
 
-export function ShareView({ files, text, onEmail, onDone }: { files: DropFile[]; text: string | null; onEmail(link: { url: string; name: string }): void; onDone(): void }) {
+export function ShareView({ files, text, phone, onEmail, onDone }: { files: DropFile[]; text: string | null; phone?: boolean; onEmail(link: { url: string; name: string }): void; onDone(): void }) {
   const { flash } = useNotch();
   const { job, start, cancel, reset } = useShareJob();
   const isText = text !== null;
@@ -34,6 +35,15 @@ export function ShareView({ files, text, onEmail, onDone }: { files: DropFile[];
   const canGo = !empty && !limitBad && !pwBad;
 
   const final = useMemo<ShareOptions>(() => ({ ...opts, password: pw || undefined, maxDownloads: limitN, title: title.trim() || undefined }), [opts, pw, limitN, title]);
+  // "Send to phone": one click, sensible defaults (a day, a handful of downloads), then the QR code. Nothing to configure.
+  const PHONE_OPTS: ShareOptions = { allowDownload: true, expires: "24h", maxDownloads: 5 };
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!phone || autoStarted.current || job.phase !== "idle" || empty) return;
+    autoStarted.current = true;
+    void start(isText ? { text: body, name: "Shared text", options: PHONE_OPTS } : { fileIds: usable.map((f) => f.id), options: PHONE_OPTS });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phone, job.phase, empty]);
   const create = () => {
     void start(isText ? { text: body, name: title.trim() || "Shared text", options: final } : { fileIds: usable.map((f) => f.id), name: title.trim() || undefined, options: final });
   };
@@ -44,6 +54,7 @@ export function ShareView({ files, text, onEmail, onDone }: { files: DropFile[];
       <Ready
         share={job.outcome.share}
         url={job.outcome.url}
+        phone={!!phone}
         onCopied={() => flash("Link copied", "ok")}
         onEmail={() => onEmail({ url: job.outcome.ok ? job.outcome.url : "", name: job.outcome.ok ? job.outcome.share.title || job.outcome.share.name : "" })}
         onDone={onDone}
@@ -185,8 +196,10 @@ function Uploading({ progress, onCancel }: { progress: { stage: string; text: st
   );
 }
 
-function Ready({ share, url, onCopied, onEmail, onDone }: { share: ShareItem; url: string; onCopied(): void; onEmail(): void; onDone(): void }) {
+function Ready({ share, url, phone, onCopied, onEmail, onDone }: { share: ShareItem; url: string; phone: boolean; onCopied(): void; onEmail(): void; onDone(): void }) {
   const [copied, setCopied] = useState(false);
+  const [qr, setQr] = useState(phone);
+  const qrSvg = useMemo(() => (qr ? makeQR(url, { style: "rounded", corner: "rounded", bg: "white", fg: "#111214" }) : ""), [qr, url]);
   // Copy straight away: the next thing anyone does with a new link is paste it.
   useEffect(() => {
     let live = true;
@@ -222,6 +235,16 @@ function Ready({ share, url, onCopied, onEmail, onDone }: { share: ShareItem; ur
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
+      {qr && (
+        <div className="sh-qr">
+          <div className="sh-qr-code" dangerouslySetInnerHTML={{ __html: qrSvg }} aria-label="QR code for the link" role="img" />
+          <div className="sh-qr-text">
+            <b>Scan with your phone camera</b>
+            <span>It opens a page where you can view and download the file. No app needed.</span>
+            <span className="sh-qr-note">{expiryLabel(share.expiresAt)}{share.maxDownloads ? `, up to ${share.maxDownloads} downloads` : ""}. Switch it off any time from Manage links.</span>
+          </div>
+        </div>
+      )}
       <div className="sh-tags">
         <span>{share.allowDownload ? "View & download" : "View only"}</span>
         <span>{expiryLabel(share.expiresAt)}</span>
@@ -233,6 +256,10 @@ function Ready({ share, url, onCopied, onEmail, onDone }: { share: ShareItem; ur
         <button className="pill" onClick={() => void window.notch.share.open(url)}>
           <ExternalLink size={13} className="accent" />
           <span className="pill-label">Open</span>
+        </button>
+        <button className="pill" onClick={() => setQr((v) => !v)}>
+          <QrCode size={13} className="accent" />
+          <span className="pill-label">{qr ? "Hide QR" : "Show QR"}</span>
         </button>
         <button className="pill" onClick={onEmail}>
           <Mail size={13} className="accent" />

@@ -46,6 +46,7 @@ import {
   Type,
   Wand2,
   X,
+  Smartphone,
 } from "lucide-react";
 import type { ActionDef, ActionOption, AskEvent, DropFile, JobProgress, JobResult } from "../../../shared/drop";
 import { uid } from "../lib/hooks";
@@ -80,7 +81,7 @@ type Phase =
   | { name: "zone" }
   | { name: "loading" }
   | { name: "files" }
-  | { name: "share" }
+  | { name: "share"; phone?: boolean }
   | { name: "mail" }
   | { name: "options"; action: ActionDef }
   | { name: "running"; action: ActionDef; jobId: string }
@@ -278,6 +279,7 @@ export function Drop() {
               dragging={dragging}
               isText={droppedText !== null}
               onShare={() => setPhase({ name: "share" })}
+              onPhone={() => setPhase({ name: "share", phone: true })}
               onMail={() => (setMailLink(null), setPhase({ name: "mail" }))}
             />
           )}
@@ -285,6 +287,7 @@ export function Drop() {
             <ShareView
               files={files}
               text={droppedText}
+              phone={!!phase.phone}
               onEmail={(l) => (setMailLink(l), setPhase({ name: "mail" }))}
               onDone={() => (reset(), close())}
             />
@@ -338,7 +341,7 @@ export function FileChip({ f }: { f: DropFile }) {
   );
 }
 
-function FilesAndActions({ files, actions, onPick, dragging, isText, onShare, onMail }: { files: DropFile[]; actions: ActionDef[]; onPick(a: ActionDef): void; dragging: boolean; isText: boolean; onShare(): void; onMail(): void }) {
+function FilesAndActions({ files, actions, onPick, dragging, isText, onShare, onPhone, onMail }: { files: DropFile[]; actions: ActionDef[]; onPick(a: ActionDef): void; dragging: boolean; isText: boolean; onShare(): void; onPhone(): void; onMail(): void }) {
   const usable = files.filter((f) => !f.issue);
   return (
     <div className={`drop-detected ${dragging ? "drag-over" : ""}`}>
@@ -360,6 +363,18 @@ function FilesAndActions({ files, actions, onPick, dragging, isText, onShare, on
                 <Cloud size={11} className="drop-cloud" aria-label="Uploads to the cloud" />
               </span>
               <span className="drop-action-desc">{isText ? "Anyone with the link can read this text" : usable.length > 1 ? "One link for all these files" : "A link anyone can open, in seconds"}</span>
+            </span>
+          </motion.button>
+          <motion.button className="drop-primary-card" onClick={onPhone} whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { delay: 0.015 } }}>
+            <span className="drop-primary-icon">
+              <Smartphone size={17} />
+            </span>
+            <span className="drop-action-text">
+              <span className="drop-action-label">
+                Send to phone
+                <Cloud size={11} className="drop-cloud" aria-label="Uploads to the cloud" />
+              </span>
+              <span className="drop-action-desc">Scan a QR code, no app needed</span>
             </span>
           </motion.button>
           <motion.button className="drop-primary-card" onClick={onMail} whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { delay: 0.03 } }}>

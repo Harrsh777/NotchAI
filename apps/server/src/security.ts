@@ -66,6 +66,7 @@ export const hashId = (s: string) => createHash("sha256").update(s.toLowerCase()
  * `multiplier` scales both limits for paid plans (see billing.ts planMultiplier).
  */
 export async function checkLimits(kind: string, who: string, multiplier = 1): Promise<string | null> {
+  if (config.unlimitedSubs.has(who)) return null;
   const [baseMinute, baseDay] = config.limits[kind] ?? [30, 1000];
   const m0 = Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1;
   const perMinute = Math.round(baseMinute * m0);

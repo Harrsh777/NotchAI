@@ -7,6 +7,8 @@ Object.assign(process.env, { NOTCH_DEV_AUTH: "1", DATA_TABLE: "", AUDIT_TABLE: "
 const { config } = await import("../src/config.js");
 // The suite makes far more owner calls per minute than a person would.
 config.limits.shareapi = [100000, 1000000];
+config.limits.sharecreate = [100000, 1000000];
+config.limits.sharereport = [100000, 1000000];
 const { makeHarness } = await import("./helpers.js");
 const { resetMemoryTables, shareTable } = await import("../src/kv.js");
 const { sweep } = await import("../src/cleanup.js");
@@ -291,4 +293,88 @@ test("owner preview returns a short-lived URL for media and the text for notes",
   assert.equal((await fetch(p.json.url)).status, 200);
   const t = await h.call("POST", "/v1/share", { body: { kind: "text", name: "n", text: "hello", settings: {} } });
   assert.equal((await h.call("GET", `/v1/share/${t.json.share.id}/preview`)).json.text, "hello");
+});
+
+// ---------- abuse controls ----------
+
+const form = (fields: Record<string, string>) => ({ body: new URLSearchParams(fields).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } });
+
+test("the public page offers a report link, and three different reporters switch the link off", async () => {
+  const s = await share({ name: "photo.png", data: PNG });
+  const page = await h.call("GET", pathOf(s.url), { auth: null });
+  assert.match(page.text, /Report this file/);
+
+  const form1 = await h.call("GET", `${pathOf(s.url)}/report`, { auth: null });
+  assert.equal(form1.status, 200);
+  assert.match(form1.text, /name="reason"/);
+
+  for (const ip of ["1.1.1.1", "2.2.2.2"]) {
+    const r = await h.call("POST", `${pathOf(s.url)}/report`, { auth: null, ip, ...form({ reason: "spam" }) });
+    assert.equal(r.status, 200);
+    assert.match(r.text, /got your report/);
+  }
+  assert.equal((await h.call("GET", pathOf(s.url), { auth: null })).status, 200); // two votes: still up
+  await h.call("POST", `${pathOf(s.url)}/report`, { auth: null, ip: "3.3.3.3", ...form({ reason: "spam" }) });
+  const down = await h.call("GET", pathOf(s.url), { auth: null });
+  assert.equal(down.status, 451);
+  assert.match(down.text, /reported/);
+  // The owner sees it as held and can't lift it themselves.
+  const mine = await h.call("GET", "/v1/share", { auth: "dev" });
+  assert.equal(mine.json.shares[0].status, "held");
+});
+
+test("one connection can't take a link down alone, and serious reports weigh double", async () => {
+  const s = await share({ name: "photo.png", data: PNG });
+  for (let i = 0; i < 3; i++) await h.call("POST", `${pathOf(s.url)}/report`, { auth: null, ip: "9.9.9.9", ...form({ reason: "spam" }) });
+  assert.equal((await h.call("GET", pathOf(s.url), { auth: null })).status, 200);
+  await h.call("POST", `${pathOf(s.url)}/report`, { auth: null, ip: "4.4.4.4", ...form({ reason: "malware" }) });
+  await h.call("POST", `${pathOf(s.url)}/report`, { auth: null, ip: "5.5.5.5", ...form({ reason: "malware" }) });
+  assert.equal((await h.call("GET", pathOf(s.url), { auth: null })).status, 451); // 3 voters + 2 serious
+});
+
+test("the takedown switch: a banned account can't create links and its links go dark", async () => {
+  const s = await share({ name: "photo.png", data: PNG });
+  await shareTable().put({ pk: "U#dev-user", sk: "SHAREBAN", at: Date.now() });
+  assert.equal((await h.call("GET", pathOf(s.url), { auth: null })).status, 451);
+  const again = await h.call("POST", "/v1/share", { auth: "dev", body: { kind: "file", name: "b.png", size: 10, settings: {} } });
+  assert.equal(again.status, 403);
+  await shareTable().delete("U#dev-user", "SHAREBAN");
+  assert.equal((await h.call("GET", pathOf(s.url), { auth: null })).status, 200);
+});
+
+test("the daily download allowance stops runaway bandwidth, without using up the link's own count", async () => {
+  const s = await share({ name: "photo.png", data: PNG }, { maxDownloads: 10 });
+  const was = config.share.dailyEgressBytes;
+  config.share.dailyEgressBytes = PNG.length * 2; // room for two downloads
+  try {
+    for (let i = 0; i < 2; i++) assert.equal((await h.call("GET", `${pathOf(s.url)}/download`, { auth: null, ip: "7.7.7.7" })).status, 302);
+    const blocked = await h.call("GET", `${pathOf(s.url)}/download`, { auth: null, ip: "7.7.7.7" });
+    assert.equal(blocked.status, 429);
+    assert.match(blocked.text, /daily download allowance/);
+    const mine = await h.call("GET", "/v1/share", { auth: "dev" });
+    assert.equal(mine.json.shares[0].downloadCount, 2);
+  } finally {
+    config.share.dailyEgressBytes = was;
+  }
+});
+
+test("creating links is rate limited per account", async () => {
+  const { checkLimits } = await import("../src/security.js");
+  const was = config.limits.sharecreate;
+  config.limits.sharecreate = [2, 1000];
+  try {
+    assert.equal(await checkLimits("sharecreate", "fresh-user"), null);
+    assert.equal(await checkLimits("sharecreate", "fresh-user"), null);
+    assert.match((await checkLimits("sharecreate", "fresh-user")) ?? "", /Too many/);
+  } finally {
+    config.limits.sharecreate = was;
+  }
+});
+
+test("'delete everything' removes every share", async () => {
+  await share({ name: "a.png", data: PNG });
+  await share({ name: "b.png", data: PNG });
+  const del = await h.call("DELETE", "/v1/share", { auth: "dev" });
+  assert.equal(del.status, 200);
+  assert.equal((await h.call("GET", "/v1/share", { auth: "dev" })).json.shares.length, 0);
 });

@@ -28,7 +28,7 @@ const DAY = 86_400_000;
 const TOMBSTONE_MS = 30 * DAY;
 
 export type LinkStatus = "pending" | "active" | "revoked" | "expired" | "deleted";
-export type EffectiveStatus = "active" | "revoked" | "expired" | "deleted" | "limit" | "pending";
+export type EffectiveStatus = "active" | "revoked" | "expired" | "deleted" | "limit" | "pending" | "held";
 
 export interface FileRec extends Item {
   id: string;
@@ -66,6 +66,9 @@ export interface LinkRec extends Item {
   updatedAt: number;
   revokedAt?: number;
   lastAccessAt?: number;
+  /** Taken down: reported by visitors or switched off by an operator. The owner cannot lift it. */
+  held?: boolean;
+  heldReason?: string;
 }
 
 const pk = (sub: string) => `U#${sub}`;
@@ -128,6 +131,7 @@ export function parseSettings(raw: any, now = Date.now()): ShareSettings {
 
 export function effectiveStatus(link: LinkRec, now = Date.now()): EffectiveStatus {
   if (link.status === "deleted" || link.fileGone) return "deleted";
+  if (link.held) return "held";
   if (link.status === "revoked") return "revoked";
   if (link.status === "pending") return "pending";
   if (link.status === "expired" || (link.expiresAt !== undefined && link.expiresAt <= now)) return "expired";
@@ -299,6 +303,7 @@ async function activate(sub: string, file: FileRec, link: LinkRec, now: number) 
 }
 
 export async function createShare(sub: string, body: any, base: string, now = Date.now()) {
+  if (await isShareBanned(sub)) throw new HttpError(403, "Link sharing is turned off for this account. Contact support if you think this is a mistake.");
   const input = validateCreate(body);
   await enforceQuota(sub, input.kind === "text" ? Buffer.byteLength(input.text!) : input.size!);
   const { file, link } = await writeShare(sub, input, now);
@@ -456,18 +461,71 @@ export async function deleteAllForUser(sub: string) {
   }
 }
 
+// ---------- abuse controls: takedown switch, reports, download budget ----------
+
+/** Operator switch: an account with this item cannot create links, and every link it already has answers as unavailable. */
+export const BAN_SK = "SHAREBAN";
+export async function isShareBanned(sub: string) {
+  return !!(await shareTable().get(pk(sub), BAN_SK).catch(() => null));
+}
+
+/** Visitors needed to take a link down automatically (distinct connections). Serious reasons count double. */
+export const REPORT_HOLD_AT = 3;
+export const REPORT_REASONS = ["malware", "illegal", "private", "spam", "other"] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+/**
+ * Records a visitor report. One vote per connection per link. Enough votes switch the link off (held) until an
+ * operator restores it; nothing is deleted, so a false alarm can be undone.
+ */
+export async function reportLink(sub: string, link: LinkRec, reason: ReportReason, voter: string, now = Date.now()) {
+  const sk = `REPORT#${link.id}`;
+  const cur = (await shareTable().get(pk(sub), sk)) as (Item & { voters?: string[]; reasons?: Record<string, number> }) | null;
+  const voters = cur?.voters ?? [];
+  if (voters.includes(voter)) return { held: !!link.held, counted: false };
+  const reasons = { ...(cur?.reasons ?? {}) };
+  reasons[reason] = (reasons[reason] ?? 0) + 1;
+  const next = [...voters, voter].slice(-50);
+  await shareTable().put({ pk: pk(sub), sk, linkId: link.id, name: link.name, voters: next, reasons, count: next.length, firstAt: cur?.firstAt ?? now, lastAt: now });
+  const weight = next.length + (reasons.malware ?? 0) + (reasons.illegal ?? 0);
+  if (weight >= REPORT_HOLD_AT && !link.held) {
+    await shareTable().update(pk(sub), link.sk, { set: { held: true, heldReason: "reports", updatedAt: now } });
+    return { held: true, counted: true };
+  }
+  return { held: !!link.held, counted: true };
+}
+
+/**
+ * A per-user, per-day budget of bytes served through links, so one popular file can't run up the bandwidth bill.
+ * One item per user that rolls over each UTC day. Returns false when today's allowance is used up.
+ */
+export async function consumeEgress(sub: string, bytes: number, multiplier = 1, now = Date.now()) {
+  const day = new Date(now).toISOString().slice(0, 10);
+  const cap = config.share.dailyEgressBytes * Math.max(1, multiplier);
+  const cur = await shareTable().get(pk(sub), "EGRESS");
+  if (!cur || cur.day !== day) {
+    await shareTable().put({ pk: pk(sub), sk: "EGRESS", day, bytes });
+    return true;
+  }
+  if (Number(cur.bytes) >= cap) return false;
+  await shareTable().update(pk(sub), "EGRESS", { add: { bytes } });
+  return true;
+}
+
 // ---------- public access (used by sharepub.ts) ----------
 
 export type Resolved = { ok: true; link: LinkRec; file: FileRec | null; sub: string; status: EffectiveStatus } | { ok: false };
 
 export async function resolveToken(token: string, now = Date.now()): Promise<Resolved> {
+  // (account-wide takedown is checked below, once the link is known)
   if (!validToken(token)) return { ok: false };
   const idx = await shareTable().get(`T#${hashToken(token)}`, "T");
   if (!idx) return { ok: false };
   const link = await links.get(idx.sub, idx.linkId);
   // The index entry must still be the link's current token (rotation retires the old one).
   if (!link || link.tokenHash !== hashToken(token)) return { ok: false };
-  const status = effectiveStatus(link, now);
+  let status = effectiveStatus(link, now);
+  if (status === "active" && (await isShareBanned(idx.sub))) status = "held";
   const file = status === "active" || status === "limit" || status === "expired" ? await files.get(idx.sub, link.fileId) : null;
   return { ok: true, link, file, sub: idx.sub, status };
 }
@@ -525,9 +583,18 @@ export async function route(req: Request, sink: Sink, sub: string): Promise<bool
     return true;
   }
   if (!id && method === "POST") {
+    const slow = await checkLimits("sharecreate", sub);
+    if (slow) return json(sink, 429, { error: slow }), true;
     const r = await createShare(sub, parseBody(req.body), base);
     await audit({ event: "share_created", ...ctx, detail: { kind: r.share.kind, size: r.share.size, pw: r.share.hasPassword, dl: r.share.allowDownload } });
     json(sink, 200, r);
+    return true;
+  }
+  if (!id && method === "DELETE") {
+    // "Delete everything": every file, link and counter this account has in sharing. Irreversible.
+    await deleteAllForUser(sub);
+    await audit({ event: "share_deleted", ...ctx, detail: { all: true } });
+    json(sink, 200, { ok: true });
     return true;
   }
   if (id && action === "complete" && method === "POST") {

@@ -24,7 +24,7 @@ const only = process.argv[2];
 const list = [...SHOTS, ...extra].filter((s) => !only || s[0].startsWith(only));
 app.whenReady().then(async () => {
   await new Promise((r) => srv.listen(0, "127.0.0.1", r)); const port = srv.address().port;
-  const win = new BrowserWindow({ width: 900, height: 600, show: true, x: 0, y: 0, webPreferences: { contextIsolation: false, backgroundThrottling: false } });
+  const win = new BrowserWindow({ width: 900, height: 600, show: true, x: -4000, y: 0, skipTaskbar: true, focusable: false, webPreferences: { contextIsolation: false, backgroundThrottling: false } });
   win.setContentSize(900, 600);
   const errs = [];
   win.webContents.on("console-message", (e) => { const m = e.message ?? ""; if (e.level === "error" || e.level === 3) errs.push(m); });

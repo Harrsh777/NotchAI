@@ -45,7 +45,7 @@ function MediaFace() {
         {m.artist && app && <span className="m-app">{app}</span>}
       </div>
       <div className="m-bot">
-        <div className={`eq${m.playing ? " on" : ""}`} aria-hidden>
+        <div className={`m-eq${m.playing ? " on" : ""}`} aria-hidden>
           {Array.from({ length: BARS }, (_, i) => (
             <i key={i} />
           ))}

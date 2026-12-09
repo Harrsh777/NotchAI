@@ -1,0 +1,13 @@
+
+[30412:1209/024356.342:ERROR:net\disk_cache\cache_util_win.cc:64] Unable to move the cache: Access is denied. (0x5)
+[30412:1209/024356.348:ERROR:net\disk_cache\cache_util_win.cc:64] Unable to move the cache: Access is denied. (0x5)
+[30412:1209/024356.348:ERROR:net\disk_cache\cache_util_win.cc:64] Unable to move the cache: Access is denied. (0x5)
+[30412:1209/024356.348:ERROR:net\disk_cache\cache_util_win.cc:64] Unable to move the cache: Access is denied. (0x5)
+[30412:1209/024356.350:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[30412:1209/024356.350:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[30412:1209/024356.351:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[30412:1209/024356.359:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[30412:1209/024356.359:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[30412:1209/024356.359:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[30412:1209/024356.359:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[30412:1209/024356.359:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2

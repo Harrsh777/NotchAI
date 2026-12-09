@@ -47,6 +47,8 @@ export const config = {
     /** Active (not deleted) storage per user. */
     userQuotaBytes: Number(env.SHARE_USER_QUOTA_BYTES ?? 2 * 1024 * 1024 * 1024),
     maxActiveShares: Number(env.SHARE_MAX_ACTIVE ?? 500),
+    /** Bytes served through a user's links per UTC day (paid plans multiply it). Protects against runaway bandwidth. */
+    dailyEgressBytes: Number(env.SHARE_DAILY_EGRESS_BYTES ?? 5 * 1024 * 1024 * 1024),
     /** Lifetime of storage URLs behind a download, and behind an inline preview / media player. */
     downloadUrlSeconds: 60,
     previewUrlSeconds: 900,
@@ -102,9 +104,12 @@ export const config = {
     graceDays: Number(env.BILLING_GRACE_DAYS ?? 3),
   },
 
+  /** Accounts exempt from rate limits (Cognito subs, comma separated in UNLIMITED_SUBS). */
+  unlimitedSubs: new Set((env.UNLIMITED_SUBS ?? "e4c87478-7031-70fc-98b8-ad90fe21524c").split(",").map((x) => x.trim()).filter(Boolean)),
+
   /** [per minute, per day] */
   limits: {
-    chat: [Number(env.CHAT_PER_MINUTE ?? 20), Number(env.CHAT_PER_DAY ?? 400)],
+    chat: [Number(env.CHAT_PER_MINUTE ?? 10), Number(env.CHAT_PER_DAY ?? 30)],
     voice: [Number(env.VOICE_PER_MINUTE ?? 20), Number(env.VOICE_PER_DAY ?? 600)],
     task: [Number(env.TASK_PER_MINUTE ?? 40), Number(env.TASK_PER_DAY ?? 1500)],
     sync: [60, 3000],
@@ -114,6 +119,8 @@ export const config = {
     token: [20, 300],
     billing: [5, 30],
     shareapi: [30, 600], // owner actions (create, update, list)
+    sharecreate: [10, 100], // new links per user
+    sharereport: [3, 20], // abuse reports per visitor
     sharepub: [120, 6000], // public page views, per visitor
     sharemiss: [20, 300], // unknown tokens, per visitor (enumeration guard)
     sharepw: [6, 40], // password attempts, per visitor and link

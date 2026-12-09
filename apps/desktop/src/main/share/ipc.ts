@@ -55,6 +55,10 @@ function urlStore(): UrlStore {
     get: (id) => map[id],
     set: (id, url) => ((map[id] = url), later()),
     delete: (id) => (delete map[id], later()),
+    clear: () => {
+      for (const k of Object.keys(map)) delete map[k];
+      later();
+    },
   };
 }
 
@@ -147,6 +151,7 @@ export function registerShareMailIpc(handle: Handle, on: On) {
   );
   handle("share:revoke", (_e, id: unknown) => guard(() => share.revoke(str(id, 64))));
   handle("share:delete", (_e, id: unknown) => guard(() => share.remove(str(id, 64))));
+  handle("share:delete-all", () => guard(() => share.removeAll()));
   handle("share:new-link", (_e, id: unknown) => guard(() => share.newLink(str(id, 64))));
   handle("share:preview", (_e, id: unknown) => guard(() => share.preview(str(id, 64))));
   handle("share:copy", (_e, text: unknown) => clipboard.writeText(str(text, 2000)));

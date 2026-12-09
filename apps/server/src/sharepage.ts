@@ -93,11 +93,11 @@ const I = {
 };
 const svg = (k: keyof typeof I) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 
-function shell(title: string, body: string, nonce: string, script = "") {
+function shell(title: string, body: string, nonce: string, script = "", reportToken = "") {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${esc(title)} · NotchAI</title><style>${CSS}</style></head><body>
 <a class="brand" href="https://notchai.com" rel="noopener noreferrer"><span class="notch" aria-hidden="true"></span>NotchAI</a>
 ${body}
-<footer>Shared with NotchAI. Only people with this link can open it. <a href="https://notchai.com" rel="noopener noreferrer">Get NotchAI</a></footer>
+<footer>Shared with NotchAI. Only people with this link can open it. <a href="https://notchai.com" rel="noopener noreferrer">Get NotchAI</a>${reportToken ? ` · <a href="/s/${esc(reportToken)}/report" rel="nofollow">Report this file</a>` : ""}</footer>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 ${script ? `<script nonce="${nonce}">${script}</script>` : ""}
 </body></html>`;
@@ -164,25 +164,38 @@ export function viewPage(v: ViewModel, nonce: string, now = Date.now()) {
 ${previewHtml}
 <div class="actions">${actions.join("")}<span class="note">${esc(info.join(" · "))}</span></div>
 </main>`;
-  return shell(label, body, nonce, COPY_SCRIPT);
+  return shell(label, body, nonce, COPY_SCRIPT, v.token);
 }
 
 export function gatePage(token: string, nonce: string, wrong = false, limited = false) {
   const body = `<main><div class="gate"><div class="ico">${svg("lock")}</div><h1>This link is protected</h1><p>Enter the password the sender gave you to open it.</p>
 <form method="post" action="/s/${esc(token)}/unlock"><label class="sr" style="position:absolute;left:-9999px" for="pw">Password</label><input id="pw" name="password" type="password" autocomplete="current-password" placeholder="Password" required autofocus maxlength="256"><button class="btn primary" type="submit">Unlock</button></form>
 ${limited ? `<div class="bad" role="alert">Too many attempts. Please wait a minute and try again.</div>` : wrong ? `<div class="bad" role="alert">That password isn't right. Try again.</div>` : ""}</div></main>`;
-  return shell("Protected link", body, nonce);
+  return shell("Protected link", body, nonce, "", token);
 }
 
-export type ErrorKind = "expired" | "revoked" | "gone" | "limit" | "notfound" | "busy";
+export type ErrorKind = "expired" | "revoked" | "gone" | "limit" | "notfound" | "busy" | "held" | "quota";
 const ERRORS: Record<ErrorKind, { icon: keyof typeof I; title: string; text: string }> = {
   expired: { icon: "clock", title: "This link has expired", text: "The sender set it to stop working after a certain time. Ask them to share it again." },
   revoked: { icon: "ban", title: "This link was turned off", text: "The sender revoked access to this link. Ask them for a new one if you still need it." },
   gone: { icon: "ban", title: "This file is no longer available", text: "The sender deleted this file. Ask them to share it again." },
   limit: { icon: "gauge", title: "Download limit reached", text: "This link could only be downloaded a set number of times, and that limit has been reached." },
   notfound: { icon: "search", title: "We can't find that link", text: "Check that the whole link was copied. Links are case-sensitive." },
+  held: { icon: "ban", title: "This file is unavailable", text: "This link was reported and has been switched off while it is reviewed." },
+  quota: { icon: "gauge", title: "Too much traffic for today", text: "This link has used its daily download allowance. Please try again tomorrow, or ask the sender to share it another way." },
   busy: { icon: "clock", title: "Slow down a moment", text: "Too many requests came from your connection. Please try again shortly." },
 };
+
+/** The "Report this file" form and its confirmation. */
+export function reportPage(token: string, nonce: string, state: "form" | "sent" | "limited" = "form") {
+  if (state === "sent")
+    return shell("Report received", `<main><div class="err"><div class="ico" style="color:var(--ok)">${svg("check")}</div><h1>Thanks, we got your report</h1><p>We review reports and switch off links that break the rules. You can close this page.</p></div></main>`, nonce);
+  const opt = (v: string, label: string, checked = false) => `<label style="display:flex;gap:10px;align-items:center;padding:9px 0;cursor:pointer"><input type="radio" name="reason" value="${v}"${checked ? " checked" : ""}> ${label}</label>`;
+  const body = `<main><div class="gate"><div class="ico">${svg("ban")}</div><h1>Report this file</h1><p>Tell us what is wrong. Reports are anonymous and the sender isn't told who sent one.</p>
+<form method="post" action="/s/${esc(token)}/report" style="text-align:left;margin-top:10px">${opt("malware", "It looks like a virus or a scam")}${opt("illegal", "It is illegal or harmful content")}${opt("private", "It shows my private information")}${opt("spam", "It is spam")}${opt("other", "Something else", true)}
+<button class="btn" type="submit" style="margin-top:12px;width:100%">Send report</button></form>${state === "limited" ? `<div class="bad" role="alert">Too many reports from your connection. Please try again later.</div>` : ""}</div></main>`;
+  return shell("Report this file", body, nonce);
+}
 
 export function errorPage(kind: ErrorKind, nonce: string) {
   const e = ERRORS[kind];
