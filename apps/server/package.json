@@ -9,7 +9,7 @@
     "build": "tsc -p .",
     "typecheck": "tsc -p . --noEmit",
     "bundle": "node scripts/bundle.mjs",
-    "deploy": "node ../../infra/deploy.mjs",
+    "deploy": "npm run deploy --prefix ../..",
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {

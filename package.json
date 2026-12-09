@@ -7,6 +7,7 @@
     "dev": "concurrently -k -n server,desktop -c magenta,cyan \"npm:dev -w apps/server\" \"npm:dev -w apps/desktop\"",
     "build": "npm run build -w apps/server && npm run build -w apps/desktop",
     "typecheck": "npm run typecheck -w apps/server && npm run typecheck -w apps/desktop",
+    "deploy": "node infra/deploy.mjs",
     "release": "node infra/release.mjs"
   },
   "devDependencies": {

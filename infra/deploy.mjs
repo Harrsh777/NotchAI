@@ -3,7 +3,21 @@
 //   NOTCH_SITE_URL   use this origin for email links instead of the CloudFront URL (custom domain)
 //   NOTCH_ALARM_EMAIL subscribe an address to alarm emails
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Pick up the deploy settings from .env.local at the repo root (names in any letter case). Real environment
+// variables win. Only the names below are read; the file is never printed or uploaded as a whole.
+const DEPLOY_VARS = ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET", "RAZORPAY_PRO_MONTHLY_PLAN_ID", "RAZORPAY_PRO_YEARLY_PLAN_ID", "NOTCH_SALES_CONTACT", "NOTCH_PUBLIC_BASE_URL", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "MS_CLIENT_ID", "MS_CLIENT_SECRET", "SHARE_MAX_FILE_MB", "SHARE_USER_QUOTA_MB", "NOTCH_ALARM_EMAIL", "NOTCH_SITE_URL"];
+const envFile = join(dirname(fileURLToPath(import.meta.url)), "..", ".env.local");
+if (existsSync(envFile)) {
+  for (const line of readFileSync(envFile, "utf8").split(String.fromCharCode(10))) {
+    const m = /^\s*([A-Za-z0-9_]+)\s*=\s*"?([^"\r]*?)"?\s*$/.exec(line);
+    const name = m && DEPLOY_VARS.find((v) => v === m[1].toUpperCase());
+    if (name && m[2] && !process.env[name]) process.env[name] = m[2];
+  }
+}
 
 const REGION = process.env.NOTCH_AWS_REGION ?? "us-east-1";
 const API_STACK = process.env.NOTCH_STACK ?? "notchai-prod";
