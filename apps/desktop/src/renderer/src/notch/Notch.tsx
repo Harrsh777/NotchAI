@@ -6,6 +6,7 @@ import { applyTheme, uid, useAuth, useMedia, useNow, useStore } from "../lib/hoo
 import type { LayoutSettings } from "../../../shared/types";
 import { describeDuration, formatTimer, parseIntent, type Intent } from "../lib/intents";
 import { Ctx, emit, type AlertInfo, type Flash, type IntentContext, type NotchCtx, type OpenOptions, type PendingDrop, type Timer, type View } from "./context";
+import { Hello } from "./Hello";
 import { Home, homeWidth } from "./Home";
 import { ToolShell, TOOL_DEFAULT_SIZE } from "./ToolShell";
 import { AlertPane } from "./AlertPane";
@@ -299,6 +300,12 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
             if (v === "tool" && opts.tool === cmd.tool) close();
             else open(getTool(cmd.tool)?.opens ?? "tool", getTool(cmd.tool)?.opens ? {} : { tool: cmd.tool });
             break;
+          case "greet":
+            if (v === "idle" && signedInRef.current) {
+              open("hello");
+              window.setTimeout(() => viewRef.current === "hello" && close(), 5600);
+            }
+            break;
           case "collapse":
             close();
             break;
@@ -430,6 +437,8 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
         return (getTool(opts.tool)?.size ?? TOOL_DEFAULT_SIZE)[0];
       case "alert":
         return 480;
+      case "hello":
+        return 520;
       case "drop":
         return 640;
       case "prompter":
@@ -535,6 +544,7 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
               {view === "mirror" && <Mirror />}
               {view === "auth" && <AuthPrompt auth={auth} />}
               {view === "drop" && <Drop />}
+              {view === "hello" && <Hello email={auth?.status === "signed-in" ? auth.user.email : ""} onDone={close} />}
               {view === "tool" && <ToolShell />}
               {view === "alert" && alert && (
                 <AlertPane

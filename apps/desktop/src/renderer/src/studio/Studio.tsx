@@ -899,6 +899,9 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
           <Row label="Launch at login" hint="Start NotchAI quietly in the tray when you sign in to Windows.">
             <Toggle on={s.launchAtLogin} onChange={(v) => update({ launchAtLogin: v })} />
           </Row>
+          <Row label="Morning hello" hint="The first time you open your laptop each morning, the notch greets you with a friendly hello.">
+            <Toggle on={s.morningHello} onChange={(v) => update({ morningHello: v })} />
+          </Row>
         </Card>
       )}
     </div>

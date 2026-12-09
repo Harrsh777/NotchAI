@@ -61,6 +61,8 @@ export interface Settings {
   calibration: Record<string, { x: number; y: number }>;
   hideFromCapture: boolean;
   launchAtLogin: boolean;
+  /** A "hello" greeting in the notch the first time the PC wakes up each morning. */
+  morningHello: boolean;
   hoverToExpand: boolean;
   theme: Theme;
   accent: Accent;
@@ -287,6 +289,7 @@ export type NotchCommand =
   | { type: "wake"; rest?: string }
   | { type: "note" }
   | { type: "open-tool"; tool: string }
+  | { type: "greet" }
   | { type: "collapse" };
 
 export type StudioSection = "scripts" | "notes" | "history" | "share" | "mail" | "inbox" | "account" | "billing" | "settings" | "help";
@@ -296,6 +299,7 @@ export const DEFAULT_SETTINGS: Settings = {
   calibration: {},
   hideFromCapture: true,
   launchAtLogin: false,
+  morningHello: true,
   hoverToExpand: true,
   theme: "midnight",
   accent: "amber",

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Heart as HeartIcon, PawPrint, Sparkles } from "lucide-react";
-import { readLocal, Seg, ToolActions, useLiveBadges, useLocal, writeLocal, type ToolDef } from "../kit";
+import { readLocal, Seg, ToolActions, useLocal, writeLocal, type ToolDef } from "../kit";
 import { useNotch } from "../context";
 import { ACCS, need, PETS, petSVG } from "./petart";
 import "../../styles/tiles-insight.css";
@@ -75,6 +75,7 @@ function View() {
   const { flash } = useNotch();
   const [pet, setPet] = useLocal<Pet>(KEY, DEF_PET);
   const [preview, setPreview] = useLocal<boolean>(PREVIEW_KEY, false);
+  const [side, setSide] = usePetSide();
   const [name, setName] = useState(pet.name);
   const [hearts, setHearts] = useState<{ id: number; x: number; y: number }[]>([]);
   const lastPat = useRef(0);
@@ -147,6 +148,8 @@ function View() {
           <div className="pi-stats">
             Focus done {pet.focus}× · Live reads {pet.lives}× · Pats {pet.clicks}×
           </div>
+          <div className="pi-lbl">Sits on the home screen</div>
+          <Seg value={side} onChange={(v) => setSide(v as PetSide)} options={[{ v: "left", label: "Left" }, { v: "right", label: "Right" }, { v: "off", label: "Hidden" }]} />
           <div className="pi-lbl">Pets</div>
           <div className="pet-grid">
             {Object.entries(PETS).map(([k, p]) => (
@@ -175,9 +178,11 @@ function View() {
   );
 }
 
-/* ---------- peeking out from under the notch ---------- */
+/* ---------- on the home screen ---------- */
 
 const LINES = ["Hover the notch for tools", "Alt F finds any file", "Ready to go live?", "Time for some water?", "You are doing great", "Drop files on me, I keep them safe"];
+export type PetSide = "left" | "right" | "off";
+const SIDE_KEY = "petSide";
 
 function petLine() {
   const p = readLocal<Pet>(KEY, DEF_PET);
@@ -188,125 +193,90 @@ function petLine() {
   return L[Math.floor(Math.random() * L.length)];
 }
 
-function Engine() {
-  const { view, timers, flash } = useNotch();
-  const badges = useLiveBadges();
+/** Which side of the home screen the pet sits on (or off). Stored on this PC. */
+export function usePetSide(): [PetSide, (s: PetSide) => void] {
+  const [side, set] = useLocal<PetSide>(SIDE_KEY, "right");
+  return [side === "left" || side === "off" ? side : "right", set];
+}
+
+/**
+ * The pet, sitting inside the expanded notch beside the ask bar. It stays within its own box (nothing hangs outside
+ * the island), says something now and then, and clicking it opens the pet panel.
+ */
+export function HomePet({ side, onOpen }: { side: "left" | "right"; onOpen: () => void }) {
   const [pet] = useLocal<Pet>(KEY, DEF_PET);
-  const calm = view === "idle" && badges.length === 0 && timers.length === 0;
-  const calmRef = useRef(calm);
-  calmRef.current = calm;
-  const flashRef = useRef(flash);
-  flashRef.current = flash;
-  const [shown, setShown] = useState(false);
-  const [drawn, setDrawn] = useState(false); // keeps the svg (and its animations) mounted only while visible
   const [msg, setMsg] = useState("");
-  const [bubbleOn, setBubbleOn] = useState(false);
-  const timers_ = useRef<{ hide?: number; bubble?: number; unmount?: number }>({});
-  const shownRef = useRef(false);
-
-  const hide = () => {
-    if (!shownRef.current) return;
-    shownRef.current = false;
-    setShown(false);
-    setBubbleOn(false);
-    window.clearTimeout(timers_.current.unmount);
-    timers_.current.unmount = window.setTimeout(() => setDrawn(false), 900);
-  };
-  const show = (ms: number, text?: string) => {
-    if (!calmRef.current) return;
-    window.clearTimeout(timers_.current.unmount);
-    setDrawn(true);
-    shownRef.current = true;
-    requestAnimationFrame(() => shownRef.current && setShown(true));
-    window.clearTimeout(timers_.current.hide);
-    timers_.current.hide = window.setTimeout(hide, ms);
-    if (text) {
-      setMsg(text);
-      setBubbleOn(true);
-      window.clearTimeout(timers_.current.bubble);
-      timers_.current.bubble = window.setTimeout(() => setBubbleOn(false), 3400);
-    }
-  };
-  const showRef = useRef(show);
-  showRef.current = show;
-  const hideRef = useRef(hide);
-  hideRef.current = hide;
+  const wrap = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (!calm) hideRef.current();
-  }, [calm]);
-
-  useEffect(() => {
-    const t = timers_.current;
-    // XP from the other tiles
-    const onXp = (e: Event) => {
-      const up = addXP(Number((e as CustomEvent).detail));
-      if (!up) return;
-      flashRef.current(`${up.name} reached level ${up.level}!`, "ok");
-      window.setTimeout(() => showRef.current(7000, `Level ${up.level}! Something new unlocked`), 400);
+    let hide = 0;
+    const say = (t: string) => {
+      setMsg(t);
+      window.clearTimeout(hide);
+      hide = window.setTimeout(() => setMsg(""), 4200);
     };
-    window.addEventListener("nx:xp", onXp);
+    const p = readLocal<Pet>(KEY, DEF_PET);
+    const first = window.setTimeout(() => {
+      if (!p.greeted) {
+        writeLocal(KEY, { ...readLocal<Pet>(KEY, DEF_PET), greeted: true });
+        say(`Hi, I'm ${p.name}! Tap me.`);
+      } else if (Math.random() < 0.5) say(petLine());
+    }, 900);
+    const iv = window.setInterval(() => Math.random() < 0.25 && say(petLine()), 12_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(iv);
+      window.clearTimeout(hide);
+    };
+  }, []);
 
-    // eyes follow the mouse (Electron forwards mouse-move to the click-through window); a visit just under the notch makes the pet peek
+  // eyes follow the pointer
+  useEffect(() => {
     let raf = 0;
-    let mx = 0;
-    let my = 0;
-    const eyes = () => {
-      raf = 0;
-      document.querySelectorAll<SVGElement>("svg.pet").forEach((s) => {
+    const onMove = (e: MouseEvent) => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const s = wrap.current?.querySelector<SVGElement>("svg.pet");
+        if (!s) return;
         const r = s.getBoundingClientRect();
-        if (!r.width) return;
-        const dx = mx - (r.left + r.width / 2);
-        const dy = my - (r.top + r.height * 0.55);
+        const dx = e.clientX - (r.left + r.width / 2);
+        const dy = e.clientY - (r.top + r.height * 0.55);
         const d = Math.hypot(dx, dy) || 1;
         const k = Math.min(1, d / 220) * 2.6;
         s.style.setProperty("--px", ((dx / d) * k).toFixed(2) + "px");
         s.style.setProperty("--py", ((dy / d) * k).toFixed(2) + "px");
       });
     };
-    const onMove = (e: MouseEvent) => {
-      mx = e.clientX;
-      my = e.clientY;
-      if (!raf) raf = requestAnimationFrame(eyes);
-      if (calmRef.current && !shownRef.current && my > 32 && my < 90 && Math.abs(mx - innerWidth / 2) < 170) showRef.current(4500);
-    };
     window.addEventListener("mousemove", onMove);
-
-    // now and then it peeks out by itself
-    const iv = window.setInterval(() => {
-      if (calmRef.current && !shownRef.current && Math.random() < 0.14) showRef.current(7000, Math.random() < 0.55 ? petLine() : undefined);
-    }, 5000);
-
-    // first hello
-    const hello = window.setTimeout(() => {
-      const p = readLocal<Pet>(KEY, DEF_PET);
-      if (p.greeted || !calmRef.current) return;
-      writeLocal(KEY, { ...p, greeted: true });
-      showRef.current(7000, `Hi, I'm ${p.name}! Hover the notch.`);
-    }, 6000);
-
     return () => {
-      window.removeEventListener("nx:xp", onXp);
       window.removeEventListener("mousemove", onMove);
       if (raf) cancelAnimationFrame(raf);
-      window.clearInterval(iv);
-      window.clearTimeout(hello);
-      window.clearTimeout(t.hide);
-      window.clearTimeout(t.bubble);
-      window.clearTimeout(t.unmount);
     };
   }, []);
 
   return (
-    <div className="nx pet-peek">
-      <div className={`peek${shown ? " show" : ""}`} aria-hidden="true">
-        <div className="peek-clip">
-          <div className="peek-in">{drawn && <PetArt kind={pet.kind} acc={pet.acc} />}</div>
-        </div>
-        <div className={`bubble${bubbleOn ? " on" : ""}`}>{msg}</div>
-      </div>
-    </div>
+    <button ref={wrap} type="button" className={`home-pet ${side}`} title={`${pet.name} · level ${pet.level}`} aria-label={`Open ${pet.name}`} onClick={onOpen}>
+      <PetArt kind={pet.kind} acc={pet.acc} />
+      <span className={`hp-bubble${msg ? " on" : ""}`}>{msg}</span>
+    </button>
   );
+}
+
+/** XP from the other tiles. */
+function Engine() {
+  const { flash } = useNotch();
+  const flashRef = useRef(flash);
+  flashRef.current = flash;
+  useEffect(() => {
+    const onXp = (e: Event) => {
+      const up = addXP(Number((e as CustomEvent).detail));
+      if (up) flashRef.current(`${up.name} reached level ${up.level}!`, "ok");
+    };
+    window.addEventListener("nx:xp", onXp);
+    return () => window.removeEventListener("nx:xp", onXp);
+  }, []);
+  return null;
 }
 
 export const tool: ToolDef = {

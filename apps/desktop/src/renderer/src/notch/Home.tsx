@@ -5,6 +5,7 @@ import { useNow } from "../lib/hooks";
 import { useNotch } from "./context";
 import type { ToolDef } from "./kit";
 import { paginate, useAllTools } from "./registry";
+import { HomePet, usePetSide } from "./tools/pet";
 
 /** Width of the expanded home screen. */
 export const HOME_W = 800;
@@ -25,6 +26,7 @@ export function Home(_props: { media: MediaState }) {
   const [label, setLabel] = useState("");
   const wheelLock = useRef(0);
   const now = useNow(60_000);
+  const [petSide] = usePetSide();
   const last = pages.length - 1;
   const at = Math.min(page, last);
 
@@ -65,6 +67,8 @@ export function Home(_props: { media: MediaState }) {
           </button>
         </div>
       </div>
+      <div className="h-row">
+      {petSide === "left" && <HomePet side="left" onOpen={() => openTool("pet")} />}
       <form
         className="h-ask"
         onSubmit={(e) => {
@@ -80,6 +84,8 @@ export function Home(_props: { media: MediaState }) {
           <Mic size={14} />
         </button>
       </form>
+      {petSide === "right" && <HomePet side="right" onOpen={() => openTool("pet")} />}
+      </div>
       <div
         className="pages"
         onWheel={(e) => {

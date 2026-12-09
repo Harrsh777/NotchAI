@@ -1,5 +1,5 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, session, Tray, type IpcMainInvokeEvent, type IpcMainEvent } from "electron";
-import { existsSync } from "node:fs";
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, session, Tray, type IpcMainInvokeEvent, type IpcMainEvent } from "electron";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { store } from "./store";
@@ -416,6 +416,25 @@ app.whenReady().then(async () => {
     for (const w of allWindows()) w.webContents.send("store:changed", snap);
   });
   onMedia((m) => getNotch()?.webContents.send("media:changed", m));
+
+  // Morning hello: the first time the PC wakes, unlocks or starts on a given morning.
+  const helloFile = join(app.getPath("userData"), "hello-day.txt");
+  const maybeGreet = () => {
+    const now = new Date();
+    const day = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+    if (!store().getSettings().morningHello || !isSignedIn() || !isNotchVisible() || now.getHours() < 4 || now.getHours() >= 12) return;
+    try {
+      if (existsSync(helloFile) && readFileSync(helloFile, "utf8").trim() === day) return;
+      writeFileSync(helloFile, day);
+    } catch {
+      /* worst case it greets twice */
+    }
+    sendNotchCommand({ type: "greet" });
+  };
+  const greetSoon = () => setTimeout(maybeGreet, 2500);
+  powerMonitor.on("resume", greetSoon);
+  powerMonitor.on("unlock-screen", greetSoon);
+  setTimeout(maybeGreet, 6000);
 
   startCalendar();
   onCalendar((c) => {

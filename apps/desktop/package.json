@@ -1,7 +1,7 @@
 {
   "name": "@notchai/desktop",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "NotchAI - the AI that lives under your webcam",
   "main": "out/main/index.js",
   "scripts": {

@@ -469,3 +469,15 @@
 .idle-live .lv{display:flex;align-items:center;gap:7px;color:var(--text);background:none;padding:0}
 .idle-live .bars{margin-right:2px}
 .nx .al-ic{color:var(--accent)}
+
+/* morning hello */
+.nx.hello{display:flex;flex-direction:column;align-items:center;padding:6px 24px 18px;cursor:pointer}
+.nx .hello-ink{width:300px;height:84px;overflow:visible}
+.nx .hello-word{font-family:"Segoe Script","Brush Script MT","Snell Roundhand","Lucida Handwriting",cursive;font-size:68px;font-weight:600;fill:url(#hello-g);fill-opacity:0;stroke:url(#hello-g);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:520;stroke-dashoffset:520;animation:nx-hello-draw 2.1s .25s cubic-bezier(.5,.1,.3,1) forwards,nx-hello-fill .7s 1.9s ease forwards}
+@keyframes nx-hello-draw{to{stroke-dashoffset:0}}
+@keyframes nx-hello-fill{to{fill-opacity:1;stroke-width:.4}}
+.nx .hello-sub{display:flex;flex-direction:column;align-items:center;gap:2px;margin-top:2px;opacity:0;transform:translateY(6px);animation:nx-hello-up .6s 2.2s var(--ease) forwards}
+.nx .hello-sub b{font-size:15px;font-weight:600;color:var(--text)}
+.nx .hello-sub span{font-size:12px;color:var(--text-3)}
+@keyframes nx-hello-up{to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.nx .hello-word{animation:none;stroke-dashoffset:0;fill-opacity:1}.nx .hello-sub{animation:none;opacity:1;transform:none}}
