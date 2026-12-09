@@ -51,6 +51,8 @@ module.exports = {
   // Native addons, the FFmpeg binary, WASM/worker scripts and NotchDrop's worker must live on disk, not in the asar.
   asarUnpack: [
     "out/main/**",
+    // The main process and NotchDrop's worker run from out/main (unpacked), so every package they require has to be unpacked too.
+    "**/node_modules/**",
     "**/node_modules/sharp/**",
     "**/node_modules/@img/**",
     "**/node_modules/ffmpeg-static/**",
