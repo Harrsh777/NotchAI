@@ -57,6 +57,10 @@ Other scripts: `npm run typecheck`, `npm test -w apps/desktop`, `npm run build`,
 
 ### Releasing a new version
 
+**One command:** `npm run release` bumps the patch version, typechecks, builds the installer, uploads it (with retries), and checks that the public download matches. Flags: `--no-bump`, `--skip-build`, `--api` (also deploy the backend), `--site` (also redeploy the S3 website). It uses the `deploy` AWS profile.
+
+Or step by step:
+
 1. Bump `version` in `apps/desktop/package.json` and run `npm run dist -w apps/desktop`.
 2. `node infra/upload-installer.mjs` uploads the newest installer to S3 as `NotchAI-Setup-<version>.exe` and as the stable `NotchAI-Setup-latest.exe`, and invalidates that path in CloudFront.
 3. The website's download button points at `<site>/downloads/NotchAI-Setup-latest.exe`, so it needs no change per release. On Vercel, set the project's Root Directory to `notchbot` and `NEXT_PUBLIC_DOWNLOAD_URL` to that URL. `node infra/deploy-site.mjs` publishes the S3/CloudFront copy of the site.

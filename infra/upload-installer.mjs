@@ -52,7 +52,8 @@ const put = (key, cacheControl) =>
 try {
   console.log(`Uploading ${fileName} and ${LATEST} ...`);
   put(fileName, "public,max-age=31536000,immutable");
-  put(LATEST, "no-cache");
+  // "latest" is a server-side copy of the file just uploaded, so the 200+ MB only travels once.
+  aws(["s3", "cp", `s3://${bucket}/downloads/${fileName}`, `s3://${bucket}/downloads/${LATEST}`, "--metadata-directive", "REPLACE", "--content-type", "application/vnd.microsoft.portable-executable", "--cache-control", "no-cache", "--metadata", `version=${version}`]);
 
   let site = "";
   try {
