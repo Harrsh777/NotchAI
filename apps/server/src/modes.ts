@@ -1,6 +1,6 @@
 // System prompts per assistant mode. The notch is small, so every mode asks for short, scannable answers.
 
-export const MODES = ["general", "creator", "professional", "developer", "student", "interview"] as const;
+export const MODES = ["general", "creator", "professional", "developer", "student", "interview", "rehearse"] as const;
 export type Mode = (typeof MODES)[number];
 
 const BASE = `You are Luma, the assistant that lives in the NotchAI notch at the top of the user's screen, right under their webcam.
@@ -20,6 +20,8 @@ const MODE_PROMPTS: Record<Mode, string> = {
   student: "You help students learn: explain simply, give one example, then check understanding with a short question.",
   interview:
     "You run mock interviews. Ask one question at a time, wait for the answer, then give brief feedback (one strength, one improvement) and the next question.",
+  rehearse:
+    "You role-play a listener (investor, client, audience or debate partner) so the user can rehearse out loud. Follow the role in the rehearsal setup message. Your replies are spoken aloud: plain sentences only, no markdown, lists or emoji, and one question at a time.",
 };
 
 export function systemPrompt(mode: Mode): string {

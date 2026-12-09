@@ -187,7 +187,7 @@ async function loadIcons(wanted: { key: string; parse: string }[]) {
 }
 
 type Launch = { kind: "lnk" | "exe" | "aumid"; id: string };
-let apps: (DockApp & { launch: Launch; folder?: string })[] = [];
+let apps: (DockApp & { launch: Launch; folder?: string; pid?: number })[] = [];
 
 const winDir = () => process.env.WINDIR ?? "C:\\Windows";
 
@@ -226,6 +226,8 @@ async function snapshot() {
       running: !!match,
       pinned: true,
       hwnd: match?.hwnd,
+      // Only a real app process can be force-quit; an ApplicationFrameHost frame is shared by every Store app.
+      pid: match && !frames.includes(match) ? match.id : undefined,
       launch: p.k === "lnk" ? { kind: "lnk", id: p.id } : { kind: "aumid", id: p.id },
       folder: p.target || undefined,
     });
@@ -237,7 +239,7 @@ async function snapshot() {
     const key = r.path!.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    entries.push({ key: `run:${key}`, path: r.path!, name: prettyName(r.path!), icon: "", running: true, pinned: false, hwnd: r.hwnd, launch: { kind: "exe", id: r.path! }, folder: r.path! });
+    entries.push({ key: `run:${key}`, path: r.path!, name: prettyName(r.path!), icon: "", running: true, pinned: false, hwnd: r.hwnd, pid: r.id, launch: { kind: "exe", id: r.path! }, folder: r.path! });
   }
 
   await loadIcons(entries.map((e) => ({ key: e.key, parse: e.launch.kind === "aumid" ? `shell:AppsFolder\\${e.launch.id}` : e.launch.id })));
@@ -245,7 +247,7 @@ async function snapshot() {
   return entries;
 }
 
-const view = (a: typeof apps): DockApp[] => a.map(({ launch: _l, folder: _f, ...rest }) => rest);
+const view = (a: typeof apps): DockApp[] => a.map(({ launch: _l, folder: _f, pid: _p, ...rest }) => rest);
 
 async function refresh(force = false) {
   if (busy || !win) return;
@@ -292,6 +294,12 @@ function open(a: (typeof apps)[number], forceNew = false) {
   else launch(a.launch);
 }
 
+/** End the app's whole process tree (apps that hide to the tray ignore a normal close). */
+function forceQuit(a: (typeof apps)[number]) {
+  if (!a.pid || a.pid === process.pid) return;
+  execFile("taskkill.exe", ["/PID", String(a.pid), "/T", "/F"], { windowsHide: true }, () => void refresh(true));
+}
+
 function showMenu(a: (typeof apps)[number]) {
   const items: Electron.MenuItemConstructorOptions[] = [
     { label: a.running ? "Show" : "Open", click: () => open(a) },
@@ -299,6 +307,7 @@ function showMenu(a: (typeof apps)[number]) {
     { type: "separator" },
     { label: "Show in folder", click: () => a.folder && shell.showItemInFolder(a.folder), visible: !!a.folder },
     { label: "Quit", click: () => a.hwnd && void helper("close", a.hwnd), visible: !!a.hwnd },
+    { label: "Force quit", click: () => forceQuit(a), visible: !!a.pid },
   ];
   Menu.buildFromTemplate(items).popup({ window: win ?? undefined });
 }

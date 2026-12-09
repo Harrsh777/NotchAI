@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef } from "react";
 import type { ActionResult, Script, Settings, StoreSnapshot } from "../../../shared/types";
 import type { Intent } from "../lib/intents";
 
-export type View = "idle" | "home" | "prompter" | "copilot" | "note" | "mirror" | "auth" | "drop" | "tool" | "alert" | "hello";
+export type View = "idle" | "home" | "prompter" | "copilot" | "note" | "mirror" | "auth" | "drop" | "tool" | "alert" | "hello" | "peek";
 
 /** Something dropped on the notch, waiting for NotchDrop to pick it up. */
 export interface PendingDrop {

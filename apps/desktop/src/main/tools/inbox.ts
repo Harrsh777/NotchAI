@@ -369,16 +369,53 @@ async function refineWithAi(mails: InboxMail[]): Promise<InboxMail[]> {
   }
 }
 
-async function inbox(accountId: unknown, ai: boolean, force: boolean): Promise<InboxMail[]> {
+const PAGE = 40;
+const MAX_LOAD = 200;
+
+async function inbox(accountId: unknown, ai: boolean, force: boolean, count: unknown): Promise<InboxMail[]> {
   const a = (await load()).find((x) => x.id === accountId);
   if (!a) throw new Error("That account isn't connected any more.");
-  const key = `${a.id}:${ai ? "ai" : "local"}`;
+  const limit = typeof count === "number" && Number.isFinite(count) ? Math.max(PAGE, Math.min(MAX_LOAD, Math.round(count))) : PAGE;
+  const key = `${a.id}:${ai ? "ai" : "local"}:${limit}`;
   const hit = cache.get(key);
   if (!force && hit && Date.now() - hit.at < CACHE_MS) return hit.mails;
-  let mails = await fetchInbox(a, 40);
+  let mails = await fetchInbox(a, limit);
   if (ai) mails = await refineWithAi(mails);
   cache.set(key, { at: Date.now(), mails });
   return mails;
+}
+
+/** Full text of one message, fetched on demand when the user opens it. */
+async function readMail(id: unknown): Promise<{ text: string; to: string; cc: string }> {
+  const m = typeof id === "string" ? /^([^:]+):(\d+)$/.exec(id) : null;
+  if (!m) throw new Error("That email can't be opened.");
+  const a = (await load()).find((x) => x.id === m[1]);
+  if (!a) throw new Error("That account isn't connected any more.");
+  if (!a.canRead) throw new Error("This account is send-only.");
+  const client = imapFor(a);
+  client.on("error", () => {});
+  try {
+    await client.connect();
+    const lock = await client.getMailboxLock("INBOX");
+    try {
+      const msg = await client.fetchOne(m[2], { source: { maxLength: 400_000 } }, { uid: true });
+      if (!msg || !msg.source) throw new Error("This email is no longer in the inbox.");
+      const p = await simpleParser(msg.source);
+      const text = (p.text || (typeof p.html === "string" ? stripHtml(p.html) : "")).replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
+      const addrs = (x: typeof p.to) => (Array.isArray(x) ? x.flatMap((t) => t.value) : x ? x.value : []).map((v) => v.address).filter(Boolean).join(", ");
+      return { text: text.slice(0, 20_000) || "(This email has no text.)", to: addrs(p.to), cc: addrs(p.cc) };
+    } finally {
+      lock.release();
+    }
+  } catch (err) {
+    throw new Error(friendly(err, "read"));
+  } finally {
+    try {
+      await client.logout();
+    } catch {
+      /* already closed */
+    }
+  }
 }
 
 export const area: ToolArea = {
@@ -389,7 +426,8 @@ export const area: ToolArea = {
     handle("tool:inbox:remove", (_e, id: unknown) => removeAccount(id));
     handle("tool:inbox:pick-files", (e) => pickFiles(e));
     handle("tool:inbox:send", (_e, mail: unknown) => sendMail(mail));
-    handle("tool:inbox:fetch", (_e, id: unknown, ai: unknown, force: unknown) => inbox(id, ai === true, force === true));
+    handle("tool:inbox:fetch", (_e, id: unknown, ai: unknown, force: unknown, count: unknown) => inbox(id, ai === true, force === true, count));
+    handle("tool:inbox:read", (_e, id: unknown) => readMail(id));
   },
 };
 

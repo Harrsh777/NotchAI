@@ -19,6 +19,8 @@ import { Copilot } from "./Copilot";
 import { QuickNote } from "./QuickNote";
 import { Mirror } from "./Mirror";
 import { AuthPrompt } from "./AuthPrompt";
+import { PeekPane } from "./Peek";
+import type { Peek } from "../../../shared/pulse";
 import { LiquidGlass } from "./LiquidGlass";
 
 // A touch under-damped so the notch overshoots a hair and settles, like a drop of liquid.
@@ -52,6 +54,8 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
   const pinnedRef = useRef(false);
   const [alert, setAlert] = useState<AlertInfo | null>(null);
   const pendingAlert = useRef<AlertInfo | null>(null);
+  const [peek, setPeek] = useState<Exclude<Peek, { kind: "break" }> | null>(null);
+  const pendingPeek = useRef<Peek | null>(null);
   const badges = useLiveBadges();
   useAllTools(); // re-render when the user adds a tile
   const [contentH, setContentH] = useState(IDLE_H);
@@ -231,6 +235,59 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
     const t = window.setTimeout(() => showAlert(a), 900);
     return () => window.clearTimeout(t);
   }, [view, showAlert]);
+
+
+  // ---------- peeks (news, weather events, break reminders) ----------
+
+  const presentPeek = useCallback(
+    (p: Peek) => {
+      if (p.kind === "break") {
+        const t = p.minutes >= 55 ? "an hour" : `${Math.max(1, p.minutes)} minutes`;
+        showAlert({
+          title: "Time for a break",
+          note: `You've been at it for ${t}. Stand up, stretch, look at something far away.`,
+          icon: "walk",
+          onDone: () => void window.notch.tool.invoke("pulse:break", "done"),
+          onSnooze: () => void window.notch.tool.invoke("pulse:break", "snooze"),
+        });
+        return;
+      }
+      setPeek(p);
+      open("peek");
+    },
+    [open, showAlert],
+  );
+
+  const onPeek = useCallback(
+    (p: Peek) => {
+      if (!signedInRef.current) return;
+      // Never cover something the user is working in (Luma, the teleprompter, a tile). It waits for the notch to be free.
+      if (viewRef.current !== "idle") {
+        if (!pendingPeek.current || p.kind === "break") pendingPeek.current = p;
+        return;
+      }
+      presentPeek(p);
+    },
+    [presentPeek],
+  );
+
+  useEffect(() => window.notch.tool.on("pulse:peek", onPeek), [onPeek]);
+
+  useEffect(() => {
+    if (view !== "idle" || !pendingPeek.current) return;
+    const t = window.setTimeout(() => {
+      const p = pendingPeek.current;
+      pendingPeek.current = null;
+      if (p && viewRef.current === "idle") presentPeek(p);
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [view, presentPeek]);
+
+  // Weather alerts follow the city chosen in the Weather tile.
+  useEffect(() => {
+    const loc = readLocal<{ loc?: { name: string; lat: number; lon: number } | null }>("wx", {}).loc;
+    if (loc) void window.notch.tool.invoke("pulse:city", loc);
+  }, []);
 
   const setLevel = useCallback((level: number) => {
     // Written straight to a CSS variable: the glow animates at audio rate without React re-renders.
@@ -443,6 +500,8 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
         return (getTool(opts.tool)?.size ?? TOOL_DEFAULT_SIZE)[0];
       case "alert":
         return 480;
+      case "peek":
+        return 520;
       case "hello":
         return 520;
       case "drop":
@@ -553,6 +612,7 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
               {view === "drop" && <Drop />}
               {view === "hello" && <Hello email={auth?.status === "signed-in" ? auth.user.email : ""} onDone={close} />}
               {view === "tool" && <ToolShell />}
+              {view === "peek" && peek && <PeekPane key={peek.kind === "news" ? peek.id : peek.title} first={peek} onClose={close} />}
               {view === "alert" && alert && (
                 <AlertPane
                   alert={alert}

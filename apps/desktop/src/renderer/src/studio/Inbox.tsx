@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CircleAlert, Inbox as InboxIcon, Loader2, Paperclip, RefreshCw, Send, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
+import { CircleAlert, Inbox as InboxIcon, Loader2, Paperclip, RefreshCw, Reply, Send, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
 import { CATEGORY_LABEL, IMPORTANT_AT, PRESETS, type ComposeMail, type InboxAccount, type InboxMail, type PickedFile } from "../../../shared/inbox";
 import { formatSize } from "../../../shared/share";
 import { PageHead, Toggle, toast } from "./ui";
@@ -9,12 +9,22 @@ import { PageHead, Toggle, toast } from "./ui";
 const invoke = <T,>(ch: string, ...a: unknown[]): Promise<T> => window.notch.tool.invoke(ch, ...a);
 const msg = (e: unknown) => (e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(e));
 const DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const PAGE = 40;
+const MAX_LOAD = 200;
+
+interface Draft {
+  key: string;
+  to: string;
+  subject: string;
+  body: string;
+}
 
 export function InboxPage() {
   const [accts, setAccts] = useState<InboxAccount[] | null>(null);
   const [active, setActive] = useState<string>("");
   const [adding, setAdding] = useState(false);
   const [tab, setTab] = useState<"inbox" | "compose">("inbox");
+  const [draft, setDraft] = useState<Draft | undefined>();
 
   const reload = useCallback(async () => {
     const l = await invoke<InboxAccount[]>("inbox:accounts");
@@ -27,7 +37,7 @@ export function InboxPage() {
 
   return (
     <div className="page wide">
-      <PageHead title="Mailbox" sub="Connect your email with an app password. Send mail with attachments, and see the emails that matter." />
+      <PageHead title="Mailbox" sub="Read your inbox, see which emails matter, and send mail with attachments. Connect with an app password." />
       {!accts ? (
         <Loader2 className="spin" size={18} />
       ) : accts.length === 0 || adding ? (
@@ -67,15 +77,24 @@ export function InboxPage() {
             )}
             <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
               <button className={`btn sm ${tab === "inbox" ? "primary" : ""}`} onClick={() => setTab("inbox")}>
-                <InboxIcon size={13} /> Important
+                <InboxIcon size={13} /> Inbox
               </button>
               <button className={`btn sm ${tab === "compose" ? "primary" : ""}`} onClick={() => setTab("compose")}>
                 <Send size={13} /> Compose
               </button>
             </div>
           </div>
-          {acct && tab === "inbox" && <Important key={acct.id} a={acct} />}
-          {acct && tab === "compose" && <Compose key={acct.id} a={acct} />}
+          {acct && tab === "inbox" && (
+            <Important
+              key={acct.id}
+              a={acct}
+              onReply={(d) => {
+                setDraft(d);
+                setTab("compose");
+              }}
+            />
+          )}
+          {acct && tab === "compose" && <Compose key={`${acct.id}:${draft?.key ?? ""}`} a={acct} draft={draft} />}
         </>
       )}
     </div>
@@ -168,37 +187,60 @@ function AddAccount({ onDone, onCancel }: { onDone: (id: string) => void; onCanc
   );
 }
 
-function Important({ a }: { a: InboxAccount }) {
+function Important({ a, onReply }: { a: InboxAccount; onReply: (d: Draft) => void }) {
   const [mails, setMails] = useState<InboxMail[] | null>(null);
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(false);
   const [ai, setAi] = useState(false);
-  const [all, setAll] = useState(false);
+  const [important, setImportant] = useState(false);
+  const [count, setCount] = useState(PAGE);
+  const [open, setOpen] = useState<string>("");
+  const [bodies, setBodies] = useState<Record<string, { text: string } | { error: string } | undefined>>({});
 
   const load = useCallback(
     async (force: boolean) => {
       setLoading(true);
       setErr("");
       try {
-        setMails(await invoke<InboxMail[]>("inbox:fetch", a.id, ai, force));
+        setMails(await invoke<InboxMail[]>("inbox:fetch", a.id, ai, force, count));
       } catch (x) {
         setErr(msg(x));
       } finally {
         setLoading(false);
       }
     },
-    [a.id, ai],
+    [a.id, ai, count],
   );
   useEffect(() => {
     if (a.canRead) void load(false);
   }, [a.canRead, load]);
 
-  const groups = useMemo(() => {
-    const list = (mails ?? []).filter((m) => all || m.score >= IMPORTANT_AT).sort((x, y) => y.score - x.score);
-    const g = new Map<string, InboxMail[]>();
-    for (const m of list) g.set(m.category, [...(g.get(m.category) ?? []), m]);
-    return [...g.entries()];
-  }, [mails, all]);
+  const toggle = async (m: InboxMail) => {
+    if (open === m.id) return setOpen("");
+    setOpen(m.id);
+    if (bodies[m.id]) return;
+    try {
+      const r = await invoke<{ text: string }>("inbox:read", m.id);
+      setBodies((b) => ({ ...b, [m.id]: { text: r.text } }));
+    } catch (x) {
+      setBodies((b) => ({ ...b, [m.id]: { error: msg(x) } }));
+    }
+  };
+
+  const reply = (m: InboxMail) => {
+    const body = bodies[m.id];
+    const quoted = body && "text" in body ? body.text.split("\n").map((l) => `> ${l}`).join("\n") : "";
+    onReply({
+      key: m.id,
+      to: m.from.address,
+      subject: /^\s*re\s*:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`,
+      body: `\n\nOn ${DATE.format(m.date)}, ${m.from.name || m.from.address} wrote:\n${quoted}`,
+    });
+  };
+
+  const list = useMemo(() => (important ? (mails ?? []).filter((m) => m.score >= IMPORTANT_AT).sort((x, y) => y.score - x.score) : (mails ?? [])), [mails, important]);
+  const unread = (mails ?? []).filter((m) => m.unread).length;
+  const more = !!mails && mails.length >= count && count < MAX_LOAD;
 
   if (!a.canRead) return <div className="notice">This account can send but its inbox isn't connected. Remove it and add it again with an incoming (IMAP) server, and make sure IMAP is switched on in your email settings.</div>;
 
@@ -208,15 +250,20 @@ function Important({ a }: { a: InboxAccount }) {
         <button className="btn sm" onClick={() => void load(true)} disabled={loading}>
           <RefreshCw size={13} className={loading ? "spin" : ""} /> Refresh
         </button>
-        <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <Toggle on={all} onChange={setAll} /> Show all {mails ? `(${mails.length})` : ""}
-        </label>
+        <div style={{ display: "flex", gap: 6 }}>
+          <button className={`btn sm ${!important ? "primary" : ""}`} onClick={() => setImportant(false)}>
+            All {mails ? `(${mails.length}${unread ? `, ${unread} unread` : ""})` : ""}
+          </button>
+          <button className={`btn sm ${important ? "primary" : ""}`} onClick={() => setImportant(true)}>
+            Important {mails ? `(${mails.filter((m) => m.score >= IMPORTANT_AT).length})` : ""}
+          </button>
+        </div>
         <label style={{ display: "flex", gap: 6, alignItems: "center" }} title="Sends the sender, subject and the first 200 characters of up to 24 emails to your AI provider.">
           <Toggle on={ai} onChange={setAi} /> <Sparkles size={13} /> Smarter sorting with AI
         </label>
       </div>
       <small style={{ display: "block", marginBottom: 10 }}>
-        Emails are sorted on this PC by who wrote them, what they ask, and deadlines or money. {ai ? "AI is on: sender, subject and the start of each email go to your AI provider." : "Nothing leaves your PC."}
+        Showing your latest {mails?.length ?? PAGE} emails, each sorted on this PC by who wrote it, what it asks, and deadlines or money. {ai ? "AI is on: sender, subject and the start of each email go to your AI provider." : "Nothing leaves your PC."}
       </small>
       {err && (
         <div className="notice bad" role="alert">
@@ -225,39 +272,72 @@ function Important({ a }: { a: InboxAccount }) {
         </div>
       )}
       {loading && !mails && <Loader2 className="spin" size={18} />}
-      {mails && !groups.length && <div className="notice">Nothing important right now. {mails.length ? "Turn on Show all to see the rest." : "Your inbox is empty."}</div>}
-      {groups.map(([cat, list]) => (
-        <div key={cat} style={{ marginBottom: 14 }}>
-          <h3 className="s-section-title">{CATEGORY_LABEL[cat as keyof typeof CATEGORY_LABEL]} <small>({list.length})</small></h3>
-          <div className="s-group">
-            {list.map((m) => (
-              <div key={m.id} style={{ padding: "10px 14px", borderBottom: "1px solid var(--line, #8883)" }}>
-                <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
-                  <b style={{ fontWeight: m.unread ? 700 : 500 }}>{m.from.name || m.from.address}</b>
-                  <span style={{ marginLeft: "auto", opacity: 0.6, fontSize: 12 }}>{DATE.format(m.date)}</span>
-                </div>
-                <div style={{ fontWeight: m.unread ? 600 : 400 }}>
-                  {m.hasAttachments && <Paperclip size={12} />} {m.subject}
-                </div>
-                <div style={{ opacity: 0.65, fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{m.snippet}</div>
-                <div style={{ opacity: 0.7, fontSize: 12, marginTop: 3 }}>
-                  {m.needsReply ? "Needs a reply · " : ""}
-                  {m.reasons.join(" · ")} {m.ai ? "· AI" : ""}
-                </div>
+      {mails && !list.length && <div className="notice">{mails.length ? "Nothing important right now. Choose All to see every email." : "Your inbox is empty."}</div>}
+      {!!list.length && (
+        <div className="s-group">
+          {list.map((m) => {
+            const body = bodies[m.id];
+            return (
+              <div key={m.id} style={{ borderBottom: "1px solid var(--line, #8883)" }}>
+                <button
+                  type="button"
+                  onClick={() => void toggle(m)}
+                  aria-expanded={open === m.id}
+                  style={{ all: "unset", display: "block", width: "100%", boxSizing: "border-box", padding: "10px 14px", cursor: "pointer" }}
+                >
+                  <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+                    {m.unread && <span aria-label="Unread" style={{ width: 7, height: 7, borderRadius: 4, background: "#3b82f6", flex: "none" }} />}
+                    <b style={{ fontWeight: m.unread ? 700 : 500 }}>{m.from.name || m.from.address}</b>
+                    <span className="chip" style={{ fontSize: 11 }}>{CATEGORY_LABEL[m.category]}</span>
+                    <span style={{ marginLeft: "auto", opacity: 0.6, fontSize: 12 }}>{DATE.format(m.date)}</span>
+                  </div>
+                  <div style={{ fontWeight: m.unread ? 600 : 400 }}>
+                    {m.hasAttachments && <Paperclip size={12} />} {m.subject}
+                  </div>
+                  {open !== m.id && <div style={{ opacity: 0.65, fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{m.snippet}</div>}
+                  <div style={{ opacity: 0.7, fontSize: 12, marginTop: 3 }}>
+                    {m.needsReply ? "Needs a reply · " : ""}
+                    {m.reasons.join(" · ")} {m.ai ? "· AI" : ""}
+                  </div>
+                </button>
+                {open === m.id && (
+                  <div style={{ padding: "0 14px 12px" }}>
+                    {!body && <Loader2 className="spin" size={16} />}
+                    {body && "error" in body && (
+                      <div className="notice bad" role="alert">
+                        <CircleAlert size={16} />
+                        <div>{body.error}</div>
+                      </div>
+                    )}
+                    {body && "text" in body && <div style={{ whiteSpace: "pre-wrap", fontSize: 13.5, lineHeight: 1.5, maxHeight: 360, overflow: "auto", userSelect: "text" }}>{body.text}</div>}
+                    <div style={{ marginTop: 8 }}>
+                      <button className="btn sm" onClick={() => reply(m)}>
+                        <Reply size={13} /> Reply
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            ))}
-          </div>
+            );
+          })}
         </div>
-      ))}
+      )}
+      {more && (
+        <div style={{ marginTop: 10 }}>
+          <button className="btn sm" disabled={loading} onClick={() => setCount((c) => Math.min(MAX_LOAD, c + PAGE))}>
+            {loading ? <Loader2 size={13} className="spin" /> : null} Load older emails
+          </button>
+        </div>
+      )}
     </section>
   );
 }
 
-function Compose({ a }: { a: InboxAccount }) {
-  const [to, setTo] = useState("");
+function Compose({ a, draft }: { a: InboxAccount; draft?: Draft }) {
+  const [to, setTo] = useState(draft?.to ?? "");
   const [cc, setCc] = useState("");
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
+  const [subject, setSubject] = useState(draft?.subject ?? "");
+  const [body, setBody] = useState(draft?.body ?? "");
   const [files, setFiles] = useState<PickedFile[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");

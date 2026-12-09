@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, Copy, Eye, EyeOff, History, Mic, NotebookPen, Plus, ScrollText, Sparkles, Square, TriangleAlert, X } from "lucide-react";
+import { ArrowUp, Check, Copy, Eye, EyeOff, History, Mic, NotebookPen, Plus, Presentation, ScrollText, Sparkles, Square, TriangleAlert, X } from "lucide-react";
 import { PROVIDERS, type ActionResult, type AssistantMode, type ChatTurn, type Conversation } from "../../../shared/types";
 import { parseIntent } from "../lib/intents";
 import { Markdown } from "../lib/markdown";
 import { Transcriber, type TranscriberState } from "../lib/transcriber";
 import { uid } from "../lib/hooks";
 import { useBus, useNotch } from "./context";
+import { Rehearse } from "./Rehearse";
 
 const MODES: { id: AssistantMode; label: string }[] = [
   { id: "general", label: "General" },
@@ -41,6 +42,9 @@ export function Copilot() {
   const [draft, setDraft] = useState("");
   const [partial, setPartial] = useState("");
   const [micState, setMicState] = useState<TranscriberState>("idle");
+  const [rehearse, setRehearse] = useState(false);
+  const rehearseRef = useRef(false);
+  rehearseRef.current = rehearse;
   const [screenContext, setScreenContext] = useState(false);
   const screenContextRef = useRef(false);
   screenContextRef.current = screenContext;
@@ -203,6 +207,7 @@ export function Copilot() {
   }, [flash, send, setLevel, setListening, stopMic]);
 
   const toggleMic = useCallback(() => {
+    if (rehearseRef.current) return; // Rehearse owns the microphone while it is open
     if (transcriber.current) {
       const q = [draftRef.current, partial].filter(Boolean).join(" ");
       stopMic();
@@ -213,6 +218,7 @@ export function Copilot() {
   useBus("toggle-mic", toggleMic);
   // "Hey Luma" while Luma is already open: send what followed the wake phrase, or start listening.
   useBus("wake", (rest: string) => {
+    if (rehearseRef.current) return;
     if (rest) send(rest);
     else if (!transcriber.current) startMic();
   });
@@ -257,6 +263,8 @@ export function Copilot() {
   const modelLabel = ai.provider === "notchai" ? "NotchAI" : (ai.models[ai.provider] ?? PROVIDERS.find((p) => p.id === ai.provider)?.name);
   const shown = turns.slice(-4);
 
+  if (rehearse) return <Rehearse onExit={() => setRehearse(false)} />;
+
   return (
     <div className="copilot">
       <header className="cp-bar">
@@ -277,6 +285,17 @@ export function Copilot() {
               <Plus size={15} />
             </button>
           )}
+          <button
+            className="icon-btn"
+            onClick={() => {
+              stopMic();
+              if (pendingIdRef.current) window.notch.ai.cancel(pendingIdRef.current);
+              setRehearse(true);
+            }}
+            title="Rehearse: practise a pitch with Luma"
+          >
+            <Presentation size={14} />
+          </button>
           <button className="icon-btn" onClick={() => window.notch.studio.open("history")} title="Conversation history">
             <History size={14} />
           </button>

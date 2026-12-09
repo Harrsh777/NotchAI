@@ -1,13 +1,14 @@
 // Types shared by the main process, preload bridge and renderer windows.
 import type { DropSettings } from "./drop";
 import type { TileLayout } from "./tiles";
+import { DEFAULT_PULSE, type PulseSettings } from "./pulse";
 
 export type Theme = "midnight" | "graphite" | "glass" | "liquid";
 export type Accent = "amber" | "violet" | "cyan" | "rose" | "lime";
 /** Look of the bottom dock: glass shelf, plus animated variants. */
 export type DockStyle = "glass" | "midnight" | "snow" | "aurora" | "ember" | "neon" | "stars";
 export const DOCK_STYLES: DockStyle[] = ["glass", "midnight", "snow", "aurora", "ember", "neon", "stars"];
-export type AssistantMode = "general" | "creator" | "professional" | "developer" | "student" | "interview";
+export type AssistantMode = "general" | "creator" | "professional" | "developer" | "student" | "interview" | "rehearse";
 
 export interface PrompterSettings {
   fontSize: number; // px
@@ -91,6 +92,8 @@ export interface Settings {
   /** Order of the home-screen tiles and which ones are removed. */
   tiles: TileLayout;
   drop: DropSettings;
+  /** News peeks, event-based weather and break reminders: the things that keep the notch alive. */
+  pulse: PulseSettings;
 }
 
 // ---------- accounts ----------
@@ -331,6 +334,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   tiles: { order: [], hidden: [] },
   drop: { cloudConsent: "ask", outputDir: "", ocrLanguages: "eng", translateTo: "English" },
+  pulse: DEFAULT_PULSE,
 };
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : DeepPartial<T[K]>) : T[K] };

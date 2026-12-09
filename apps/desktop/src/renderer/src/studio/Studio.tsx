@@ -54,6 +54,7 @@ import { SharePage } from "./Share";
 import { CloudPage } from "./Cloud";
 import { MailPage } from "./Mail";
 import { InboxPage } from "./Inbox";
+import { PulseCard } from "./PulseSettings";
 
 export function Studio() {
   const snap = useStore();
@@ -691,6 +692,8 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
           </div>
         </div>
       )}
+
+      {tab === "notch" && <PulseCard s={s} />}
 
       {tab === "notch" && (
         <Card icon={<MonitorSmartphone />} tone="graphite" title="Notch & camera">

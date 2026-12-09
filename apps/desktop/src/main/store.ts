@@ -34,7 +34,7 @@ function deepMerge<T>(base: T, patch: any): T {
 }
 
 /** Settings that follow the account to other PCs. Everything else (display, keys, startup...) is per device. */
-export const PORTABLE_SETTINGS = ["theme", "accent", "opacity", "language", "assistantMode", "prompter", "hoverToExpand", "saveHistory", "layout", "tiles"] as const;
+export const PORTABLE_SETTINGS = ["theme", "accent", "opacity", "language", "assistantMode", "prompter", "hoverToExpand", "saveHistory", "layout", "tiles", "pulse"] as const;
 
 export interface RemoteChanges {
   scripts?: Script[];
