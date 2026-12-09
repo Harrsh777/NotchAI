@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, net, protocol, type IpcMainInvokeEvent } from "electron";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ToolArea } from "./types";
 import { TILE_SCHEME, TileDocs } from "./insight/tiledoc";
@@ -107,6 +107,59 @@ async function desktopWallpaper(): Promise<string | null> {
   return null;
 }
 
+/* ---------- bundled wallpapers ---------- */
+
+const WALL_RE = /^wallpaper(\d{1,3})\.png$/;
+const wallDir = () => (app.isPackaged ? join(process.resourcesPath, "wallpapers") : join(app.getAppPath(), "resources", "wallpapers"));
+const jpegUrl = (img: Electron.NativeImage, width: number, q: number) => {
+  const { width: w } = img.getSize();
+  const small = w > width ? img.resize({ width, quality: "good" }) : img;
+  return `data:image/jpeg;base64,${small.toJPEG(q).toString("base64")}`;
+};
+let wallThumbs: { id: string; name: string; thumb: string }[] | null = null;
+
+async function listWallpapers() {
+  if (wallThumbs) return wallThumbs;
+  let names: string[] = [];
+  try {
+    names = (await readdir(wallDir())).filter((f) => WALL_RE.test(f)).sort((a, b) => Number(a.match(WALL_RE)![1]) - Number(b.match(WALL_RE)![1]));
+  } catch {
+    return [];
+  }
+  const out: { id: string; name: string; thumb: string }[] = [];
+  for (const f of names) {
+    const img = nativeImage.createFromBuffer(await readFile(join(wallDir(), f)));
+    if (img.isEmpty()) continue;
+    out.push({ id: f.replace(/\.png$/, ""), name: `Wallpaper ${f.match(WALL_RE)![1]}`, thumb: jpegUrl(img, 360, 78) });
+  }
+  return (wallThumbs = out);
+}
+
+/** Sets one of the bundled wallpapers as the Windows desktop picture; returns a downscaled copy so the notch can match its colours. */
+async function applyWallpaper(id: unknown) {
+  if (typeof id !== "string" || !WALL_RE.test(`${id}.png`)) throw new Error("Unknown wallpaper");
+  const src = join(wallDir(), `${id}.png`);
+  const buf = await readFile(src); // throws if it doesn't exist
+  const img = nativeImage.createFromBuffer(buf);
+  if (img.isEmpty()) throw new Error("Could not read the wallpaper");
+  let desktop = false;
+  if (process.platform === "win32") {
+    // Copy out of the install folder so the desktop keeps its picture even if the app is updated or removed.
+    const dir = join(app.getPath("userData"), "wallpapers");
+    await mkdir(dir, { recursive: true });
+    const dest = join(dir, `${id}.png`);
+    await copyFile(src, dest);
+    const script =
+      `Set-ItemProperty 'HKCU:\\Control Panel\\Desktop' WallpaperStyle '10'; Set-ItemProperty 'HKCU:\\Control Panel\\Desktop' TileWallpaper '0'; ` +
+      `Add-Type -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern bool SystemParametersInfo(int a,int b,string c,int d);' -Name W -Namespace N; ` +
+      `if([N.W]::SystemParametersInfo(20,0,$env:NOTCH_WALL,3)){'ok'}`;
+    desktop = await new Promise<boolean>((resolve) =>
+      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true, timeout: 10_000, env: { ...process.env, NOTCH_WALL: dest } }, (_e, out) => resolve(/ok/.test(out ?? ""))),
+    );
+  }
+  return { desktop, data: jpegUrl(img, 1600, 80) };
+}
+
 async function saveFile(e: IpcMainInvokeEvent, arg: unknown) {
   const a = arg as { kind?: unknown; name?: unknown; data?: unknown };
   if (a?.kind !== "png" && a?.kind !== "svg") throw new Error("Unsupported file type");
@@ -146,6 +199,8 @@ export const area: ToolArea = {
     });
     handle("tool:insight:save-file", (e, arg: unknown) => saveFile(e, arg));
     handle("tool:insight:desktop-wallpaper", () => desktopWallpaper());
+    handle("tool:insight:wallpapers", () => listWallpapers());
+    handle("tool:insight:wallpaper-apply", (_e, id: unknown) => applyWallpaper(id));
 
     handle("tool:insight:tile-doc", (_e, code: unknown) => {
       if (typeof code !== "string") throw new Error("Bad tile");

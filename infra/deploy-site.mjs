@@ -13,7 +13,8 @@ const apiUrl = out(API_STACK, "ApiUrl").replace(/\/+$/, "");
 const siteUrl = (process.env.NOTCH_SITE_URL ?? out(`${API_STACK}-site`, "SiteUrl")).replace(/\/+$/, "");
 const bucket = out(`${API_STACK}-site`, "BucketName");
 const dist = out(`${API_STACK}-site`, "DistributionId");
-const downloadUrl = process.env.NOTCH_DOWNLOAD_URL ?? "";
+// Default to the stable "latest" installer that infra/upload-installer.mjs publishes, so a new release never needs a site rebuild.
+const downloadUrl = process.env.NOTCH_DOWNLOAD_URL ?? `${siteUrl}/downloads/NotchAI-Setup-latest.exe`;
 
 console.log(`Building site -> ${siteUrl} (API ${apiUrl})`);
 execFileSync("npm", ["run", "build"], {

@@ -792,6 +792,9 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
         <Row label="Launch at login" hint="Start NotchAI quietly in the tray when you sign in to Windows.">
           <Toggle on={s.launchAtLogin} onChange={(v) => update({ launchAtLogin: v })} />
         </Row>
+        <Row label="macOS-style dock" hint="Show a dock with your pinned and running apps at the bottom of the screen. The Windows taskbar auto-hides while it's on and comes back when you turn it off.">
+          <Toggle on={s.dock} onChange={(v) => update({ dock: v })} />
+        </Row>
       </Card>
     </div>
   );

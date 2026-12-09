@@ -32,6 +32,7 @@ import { captureActiveScreen } from "./screenshot";
 import { cancelSubscription, getBilling, openExternal, subscribe as subscribeBilling } from "./billing";
 import { initDrop, registerDropIpc } from "./drop";
 import { registerToolIpc, toolShortcuts } from "./tools";
+import { dockRecover, dockShutdown, setDockEnabled } from "./tools/dock";
 import { registerShareMailIpc } from "./share/ipc";
 import type { AssistantMode, ChatTurn, Conversation, DeepPartial, NotchCommand, ProviderId, Settings, StudioSection } from "../shared/types";
 
@@ -177,6 +178,7 @@ function applySettings(next: Settings) {
   lastSettings = next;
   if (prev.hideFromCapture !== next.hideFromCapture) applyCaptureProtection(next.hideFromCapture);
   if (prev.displayId !== next.displayId || JSON.stringify(prev.calibration) !== JSON.stringify(next.calibration)) positionNotch();
+  if (prev.dock !== next.dock) void setDockEnabled(next.dock);
   if (prev.launchAtLogin !== next.launchAtLogin) applyLoginItem(next.launchAtLogin);
   if (prev.wakeWord !== next.wakeWord || (next.wakeWord && prev.language !== next.language)) {
     if (prev.language !== next.language) setWakeEnabled(false, next.language);
@@ -405,6 +407,8 @@ app.whenReady().then(async () => {
   registerShortcuts();
   startMedia();
   applyLoginItem(store().getSettings().launchAtLogin);
+  dockRecover(store().getSettings().dock);
+  void setDockEnabled(store().getSettings().dock);
 
   store().onChange((snap) => {
     applySettings(snap.settings);
@@ -440,4 +444,5 @@ app.on("will-quit", () => {
   stopMedia();
   stopWake();
   stopCalendar();
+  dockShutdown();
 });

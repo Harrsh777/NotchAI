@@ -74,6 +74,10 @@ export interface Settings {
   wakeWord: boolean;
   /** The first-run walkthrough has been completed (or skipped) on this PC. */
   tourDone: boolean;
+  /** macOS-style dock at the bottom of the screen; the Windows taskbar auto-hides while it is on. */
+  dock: boolean;
+  /** Executable paths pinned to the dock (empty = sensible defaults). */
+  dockPinned: string[];
   layout: LayoutSettings;
   drop: DropSettings;
 }
@@ -300,6 +304,8 @@ export const DEFAULT_SETTINGS: Settings = {
   saveHistory: true,
   wakeWord: false,
   tourDone: false,
+  dock: false,
+  dockPinned: [],
   layout: {
     preset: "full",
     widgets: PRESET_WIDGETS.full,

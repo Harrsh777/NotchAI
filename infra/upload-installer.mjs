@@ -1,95 +1,73 @@
 #!/usr/bin/env node
-// Uploads the desktop installer to S3 for distribution
+// Uploads the NEWEST desktop installer to S3 (served through CloudFront) for distribution.
 // Usage: node infra/upload-installer.mjs
+//
+// It publishes two objects under /downloads/:
+//   NotchAI-Setup-<version>.exe  immutable, kept for rollbacks
+//   NotchAI-Setup-latest.exe     the stable link the website uses (never cached)
+// so shipping a new version never requires rebuilding the website.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 const REGION = process.env.NOTCH_AWS_REGION ?? "us-east-1";
 const API_STACK = process.env.NOTCH_STACK ?? "notchai-prod";
-const env = { ...process.env, AWS_REGION: REGION, AWS_DEFAULT_REGION: REGION };
+const env = { ...process.env, AWS_REGION: REGION, AWS_DEFAULT_REGION: REGION, MSYS_NO_PATHCONV: "1" };
 
-const aws = (args) => {
-  try {
-    return execFileSync("aws", args, { env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
-  } catch (err) {
-    console.error("AWS CLI error:", err.message);
-    throw err;
-  }
+const aws = (args) => execFileSync("aws", args, { env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
+const out = (stack, key) => aws(["cloudformation", "describe-stacks", "--stack-name", stack, "--query", `Stacks[0].Outputs[?OutputKey=='${key}'].OutputValue`, "--output", "text"]);
+
+// Find the NEWEST installer (highest version), not just the first file in the folder.
+const dir = resolve("apps/desktop/release");
+const verOf = (f) => f.match(/(\d+)\.(\d+)\.(\d+)/)?.slice(1, 4).map(Number) ?? [0, 0, 0];
+const cmp = (a, b) => {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return 0;
 };
-
-const out = (stack, key) => {
-  try {
-    return aws(["cloudformation", "describe-stacks", "--stack-name", stack, "--query", `Stacks[0].Outputs[?OutputKey=='${key}'].OutputValue`, "--output", "text"]);
-  } catch (err) {
-    console.error(`Failed to get ${key} from stack ${stack}`);
-    throw err;
-  }
-};
-
-// Find installer
-const installerPath = resolve("apps/desktop/release");
-const installerFiles = execFileSync("find", [installerPath, "-maxdepth", "1", "-name", "*.exe"], { encoding: "utf8" })
-  .trim()
-  .split("\n")
-  .filter(Boolean);
-
-if (installerFiles.length === 0) {
-  console.error("❌ No installer found in apps/desktop/release/");
-  console.error("Run: npm run dist -w apps/desktop");
+const files = existsSync(dir) ? readdirSync(dir).filter((f) => /setup.*\.exe$/i.test(f)).sort((x, y) => cmp(verOf(x), verOf(y))) : [];
+if (!files.length) {
+  console.error("No installer found in apps/desktop/release/. Run: npm run dist -w apps/desktop");
   process.exit(1);
 }
+const newest = files[files.length - 1];
+const installerFile = join(dir, newest);
+const version = verOf(newest).join(".");
+const fileName = `NotchAI-Setup-${version}.exe`; // "NotchAI Setup 0.2.1.exe" -> URL-friendly
+const LATEST = "NotchAI-Setup-latest.exe";
+console.log(`Found installer: ${newest} (${(statSync(installerFile).size / 1048576).toFixed(1)} MB) -> ${fileName}`);
 
-const installerFile = installerFiles[0];
-const fileName = installerFile.split(/[/\\]/).pop();
-const fileSize = (statSync(installerFile).size / (1024 * 1024)).toFixed(2);
-
-console.log(`📦 Found installer: ${fileName} (${fileSize} MB)`);
-
-// Get bucket name
 let bucket;
 try {
-  bucket = out(`${API_STACK}-site`, "BucketName");
-  console.log(`☁️  Target bucket: ${bucket}`);
-} catch (err) {
-  console.error("\n❌ Could not find S3 bucket.");
-  console.error("Make sure the infrastructure is deployed:");
-  console.error("  node infra/deploy.mjs");
-  console.error("\nOr set the bucket name manually:");
-  console.error("  NOTCH_BUCKET=your-bucket-name node infra/upload-installer.mjs");
+  bucket = process.env.NOTCH_BUCKET ?? out(`${API_STACK}-site`, "BucketName");
+  console.log(`Target bucket: ${bucket}`);
+} catch {
+  console.error("Could not find the S3 bucket. Deploy the infrastructure (node infra/deploy.mjs) or set NOTCH_BUCKET.");
   process.exit(1);
 }
 
-// Upload to S3
-const s3Path = `s3://${bucket}/downloads/${fileName}`;
-console.log(`\n⬆️  Uploading to ${s3Path}...`);
+const put = (key, cacheControl) =>
+  aws(["s3", "cp", installerFile, `s3://${bucket}/downloads/${key}`, "--content-type", "application/vnd.microsoft.portable-executable", "--cache-control", cacheControl, "--metadata", `version=${version}`]);
 
 try {
-  aws([
-    "s3",
-    "cp",
-    installerFile,
-    s3Path,
-    "--content-type",
-    "application/x-msdownload",
-    "--metadata",
-    `version=${fileName.match(/[\d.]+/)?.[0] || "0.1.0"}`,
-    "--acl",
-    "public-read",
-  ]);
+  console.log(`Uploading ${fileName} and ${LATEST} ...`);
+  put(fileName, "public,max-age=31536000,immutable");
+  put(LATEST, "no-cache");
 
-  const url = `https://${bucket}.s3.${REGION}.amazonaws.com/downloads/${fileName}`;
+  let site = "";
+  try {
+    // The site is served through CloudFront: drop any cached copy of the "latest" file.
+    aws(["cloudfront", "create-invalidation", "--distribution-id", out(`${API_STACK}-site`, "DistributionId"), "--paths", `/downloads/${LATEST}`, "--query", "Invalidation.Id", "--output", "text"]);
+    site = out(`${API_STACK}-site`, "SiteUrl").replace(/\/+$/, "");
+  } catch {
+    console.warn("Could not invalidate CloudFront; the stable link may serve a stale file for a while.");
+  }
 
-  console.log("\n✅ Upload complete!");
-  console.log(`\n📥 Download URL: ${url}`);
-  console.log(`\nUpdate your website with this URL in:`);
-  console.log(`  - notchbot/ (download button)`);
-  console.log(`  - Set NEXT_PUBLIC_DOWNLOAD_URL=${url}`);
-  console.log(`\nThen redeploy the website:`);
-  console.log(`  node infra/deploy-site.mjs`);
-} catch (err) {
-  console.error("\n❌ Upload failed");
-  console.error("Check AWS credentials and S3 permissions");
+  console.log("\nUpload complete.");
+  console.log(`Stable download URL: ${site ? `${site}/downloads/${LATEST}` : `https://<site>/${"downloads/" + LATEST}`}`);
+  console.log(`Versioned copy:      ${site ? `${site}/downloads/${fileName}` : fileName}`);
+  console.log("The website links to the stable URL by default (see infra/deploy-site.mjs), so redeploy the site once to switch over.");
+} catch {
+  console.error("\nUpload failed. Check your AWS credentials (aws sso login) and S3 permissions.");
   process.exit(1);
 }

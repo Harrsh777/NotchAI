@@ -66,6 +66,7 @@ module.exports = {
     { from: "resources/wake-helper.ps1", to: "wake-helper.ps1" },
     { from: "resources/tray.png", to: "tray.png" },
     { from: "resources/tray@2x.png", to: "tray@2x.png" },
+    { from: "resources/wallpapers", to: "wallpapers" },
   ],
   npmRebuild: false,
   win: {

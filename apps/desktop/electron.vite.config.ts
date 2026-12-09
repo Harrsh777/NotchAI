@@ -48,6 +48,7 @@ export default defineConfig(({ command }) => ({
         input: {
           notch: resolve(__dirname, "src/renderer/notch.html"),
           studio: resolve(__dirname, "src/renderer/studio.html"),
+          dock: resolve(__dirname, "src/renderer/dock.html"),
         },
       },
     },

@@ -123,16 +123,45 @@ function View() {
   const w = useWall();
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  const thumbs = useMemo(() => PRESETS.map((p) => genWall(p)), []);
+  const [list, setList] = useState<{ id: string; name: string; thumb: string }[]>([]);
+  const [picked, setPicked] = useLocal<string>("wallPick", "");
+  useEffect(() => {
+    let live = true;
+    void window.notch.tool.invoke("insight:wallpapers").then((l) => live && setList(Array.isArray(l) ? l : []), () => {});
+    return () => {
+      live = false;
+    };
+  }, []);
 
+  /** Click a bundled wallpaper: it becomes the desktop picture and the notch matches its colours. */
+  const pickBundled = async (id: string, name: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = (await window.notch.tool.invoke("insight:wallpaper-apply", id)) as { desktop: boolean; data: string };
+      const { data, acc } = await analyse(r.data);
+      w.setImg(data);
+      w.setAcc(acc);
+      w.setWall({ id: "custom" });
+      w.setFollow(true);
+      setPicked(id);
+      flash(r.desktop ? `${name} set as your wallpaper` : `${name}: notch colors matched`, "ok");
+    } catch {
+      flash("Couldn't set that wallpaper", "warn");
+    } finally {
+      setBusy(false);
+    }
+  };
   const pickPreset = (id: string) => {
     w.setWall({ id });
     w.setFollow(true);
+    setPicked("");
   };
   const adopt = async (src: string, msg: string) => {
     setBusy(true);
     try {
       const { data, acc } = await analyse(src);
+      setPicked("");
       w.setImg(data);
       w.setAcc(acc);
       w.setWall({ id: "custom" });
@@ -170,13 +199,13 @@ function View() {
   return (
     <div className="wall">
       <div className="wall-grid">
-        {PRESETS.map((p, i) => (
-          <div key={p.id} role="button" tabIndex={0} className={`wthumb${w.wall.id === p.id ? " on" : ""}`} style={{ backgroundImage: `url(${thumbs[i]})` }} onClick={() => pickPreset(p.id)} onKeyDown={(e) => e.key === "Enter" && pickPreset(p.id)}>
+        {list.map((p) => (
+          <div key={p.id} role="button" tabIndex={0} className={`wthumb${w.wall.id === "custom" && picked === p.id ? " on" : ""}`} style={{ backgroundImage: `url(${p.thumb})` }} onClick={() => void pickBundled(p.id, p.name)} onKeyDown={(e) => e.key === "Enter" && void pickBundled(p.id, p.name)}>
             <span>{p.name}</span>
           </div>
         ))}
         {w.img && (
-          <div role="button" tabIndex={0} className={`wthumb${w.wall.id === "custom" ? " on" : ""}`} style={{ backgroundImage: `url(${w.img})` }} onClick={() => pickPreset("custom")} onKeyDown={(e) => e.key === "Enter" && pickPreset("custom")}>
+          <div role="button" tabIndex={0} className={`wthumb${w.wall.id === "custom" && !picked ? " on" : ""}`} style={{ backgroundImage: `url(${w.img})` }} onClick={() => pickPreset("custom")} onKeyDown={(e) => e.key === "Enter" && pickPreset("custom")}>
             <span>Yours</span>
           </div>
         )}
