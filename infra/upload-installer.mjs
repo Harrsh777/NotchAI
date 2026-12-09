@@ -8,7 +8,7 @@
 // so shipping a new version never requires rebuilding the website.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const REGION = process.env.NOTCH_AWS_REGION ?? "us-east-1";
@@ -55,10 +55,24 @@ try {
   // "latest" is a server-side copy of the file just uploaded, so the 200+ MB only travels once.
   aws(["s3", "cp", `s3://${bucket}/downloads/${fileName}`, `s3://${bucket}/downloads/${LATEST}`, "--metadata-directive", "REPLACE", "--content-type", "application/vnd.microsoft.portable-executable", "--cache-control", "no-cache", "--metadata", `version=${version}`]);
 
+  // Auto-update feed: latest.yml names the installer above and carries its checksum, so the installed apps
+  // can find, verify and download it. Uploaded last, so nobody is pointed at a file that isn't there yet.
+  const yml = join(dir, "latest.yml");
+  const blockmap = `${installerFile}.blockmap`;
+  let feed = false;
+  if (existsSync(yml) && readFileSync(yml, "utf8").split("\n").some((l) => l.trim() === `version: ${version}`)) {
+    if (existsSync(blockmap)) aws(["s3", "cp", blockmap, `s3://${bucket}/downloads/${fileName}.blockmap`, "--content-type", "application/octet-stream", "--cache-control", "public,max-age=31536000,immutable"]);
+    aws(["s3", "cp", yml, `s3://${bucket}/downloads/latest.yml`, "--content-type", "text/yaml", "--cache-control", "no-cache"]);
+    feed = true;
+    console.log(`Update feed published: latest.yml -> ${version}`);
+  } else {
+    console.warn(`latest.yml for ${version} not found in ${dir}. Installed apps will NOT be offered this version. Rebuild with: npm run dist -w apps/desktop`);
+  }
+
   let site = "";
   try {
     // The site is served through CloudFront: drop any cached copy of the "latest" file.
-    aws(["cloudfront", "create-invalidation", "--distribution-id", out(`${API_STACK}-site`, "DistributionId"), "--paths", `/downloads/${LATEST}`, "--query", "Invalidation.Id", "--output", "text"]);
+    aws(["cloudfront", "create-invalidation", "--distribution-id", out(`${API_STACK}-site`, "DistributionId"), "--paths", `/downloads/${LATEST}`, ...(feed ? ["/downloads/latest.yml"] : []), "--query", "Invalidation.Id", "--output", "text"]);
     site = out(`${API_STACK}-site`, "SiteUrl").replace(/\/+$/, "");
   } catch {
     console.warn("Could not invalidate CloudFront; the stable link may serve a stale file for a while.");

@@ -1,3 +1,4 @@
+import { sanitizeTiles, type TileLayout } from "../../../shared/tiles";
 import { cellsOf, getCustomTools, useCustomToolList, type ToolDef } from "./kit";
 import { drop, luma, mirror, notes, teleprompter, timer } from "./tools/core";
 import { tool as weather } from "./tools/weather";
@@ -47,6 +48,16 @@ export function getTool(key: string | null | undefined): ToolDef | undefined {
 export function useAllTools(): ToolDef[] {
   const custom = useCustomToolList();
   return custom.length ? [...TOOLS, ...custom] : TOOLS;
+}
+
+/** The tiles shown on the home screen: the user's order, minus the ones they removed. */
+export function arrangeTiles(tools: ToolDef[], layout: Partial<TileLayout> | undefined): ToolDef[] {
+  const { order, hidden } = sanitizeTiles(layout);
+  const rank = new Map(order.map((k, i) => [k, i]));
+  const hide = new Set(hidden);
+  const shown = tools.filter((t) => !hide.has(t.key));
+  const listed = shown.filter((t) => rank.has(t.key)).sort((a, b) => rank.get(a.key)! - rank.get(b.key)!);
+  return [...listed, ...shown.filter((t) => !rank.has(t.key))];
 }
 
 /** Packs tiles into pages of 14 cells; a tile that doesn't fit starts the next page. The last page is padded with "add a tile" slots. */

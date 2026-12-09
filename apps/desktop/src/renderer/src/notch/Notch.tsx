@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlarmClock, Check, Mic, TriangleAlert } from "lucide-react";
 import type { ActionResult, NotchCommand, Script } from "../../../shared/types";
+import { IdlePet, usePetSide, type PetSide } from "./tools/pet";
 import { applyTheme, uid, useAuth, useMedia, useNow, useStore } from "../lib/hooks";
 import type { LayoutSettings } from "../../../shared/types";
 import { describeDuration, formatTimer, parseIntent, type Intent } from "../lib/intents";
@@ -23,7 +24,11 @@ import { LiquidGlass } from "./LiquidGlass";
 // A touch under-damped so the notch overshoots a hair and settles, like a drop of liquid.
 const SPRING = { type: "spring", stiffness: 380, damping: 30, mass: 0.85 } as const;
 const IDLE_H = 32;
-const EAR = 12;
+/** Room the pet takes on one side of the collapsed notch (mirrored on the other side to keep the camera centred). */
+const PET_PAD = 26;
+/** Size of the concave corner pieces beside the notch (px), collapsed and open. */
+const EAR_IDLE = 9;
+const EAR_OPEN = 14;
 
 export function Notch() {
   const snap = useStore();
@@ -38,6 +43,7 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
   const signedIn = auth?.status === "signed-in";
   const signedInRef = useRef(false);
   signedInRef.current = signedIn;
+  const [petSide] = usePetSide();
   const [view, setView] = useState<View>("idle");
   const [opts, setOpts] = useState<OpenOptions>({});
   const [flash, setFlash] = useState<Flash | null>(null);
@@ -455,9 +461,9 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
         if (flash) return 340;
         if (badges.length) return 300;
         if (timers.length || (media.active && media.playing)) return 260;
-        return settings.layout.idleClock || settings.layout.idleDate ? 280 : 200;
+        return (settings.layout.idleClock || settings.layout.idleDate ? 280 : 200) + (petSide !== "off" ? PET_PAD * 2 : 0);
     }
-  }, [view, opts.tool, settings.prompter.width, settings.layout, flash, badges.length, media.active, media.playing, timers.length]);
+  }, [petSide, view, opts.tool, settings.prompter.width, settings.layout, flash, badges.length, media.active, media.playing, timers.length]);
 
   useLayoutEffect(() => {
     const el = contentRef.current;
@@ -478,6 +484,7 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
   const getLevel = useCallback(() => Number(stageRef.current?.style.getPropertyValue("--level") || 0), []);
   const expanded = view !== "idle";
   const radius = expanded ? 30 : 15;
+  const earPx = expanded ? EAR_OPEN : EAR_IDLE;
 
   const ctx: NotchCtx = {
     snap,
@@ -508,10 +515,10 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
 
   return (
     <Ctx.Provider value={ctx}>
-      <div className="stage" ref={stageRef} style={{ ["--ear" as string]: expanded ? "14px" : "9px" }}>
+      <div className="stage" ref={stageRef} style={{ ["--ear" as string]: `${earPx}px` }}>
         {TOOLS.map((t) => t.Engine && <t.Engine key={t.key} />)}
         <CustomEngines />
-        <motion.span className="ear ear-left" initial={false} animate={{ x: -width / 2 - EAR + 0.5 }} transition={SPRING} />
+        <motion.span className="ear ear-left" initial={false} animate={{ x: -width / 2 - earPx + 0.5 }} transition={SPRING} />
         <motion.span className="ear ear-right" initial={false} animate={{ x: width / 2 - 0.5 }} transition={SPRING} />
         <motion.div
           className={`notch ${expanded ? "is-open" : "is-idle"} ${listening ? "is-listening" : ""}`}
@@ -536,7 +543,7 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
               animate={{ opacity: 1, scale: 1, filter: "blur(0px)", transition: { duration: 0.22, delay: 0.05 } }}
               exit={{ opacity: 0, scale: 0.98, filter: "blur(4px)", transition: { duration: 0.1 } }}
             >
-              {view === "idle" && <Idle flash={flash} media={media} listening={listening} timer={timers[0]} layout={settings.layout} badge={badges[0]} />}
+              {view === "idle" && <Idle flash={flash} media={media} listening={listening} timer={timers[0]} layout={settings.layout} badge={badges[0]} petSide={petSide} />}
               {view === "home" && <Home media={media} />}
               {view === "prompter" && <Prompter />}
               {view === "copilot" && <Copilot />}
@@ -620,7 +627,13 @@ function CustomEngines() {
   return <>{tools.filter((t) => t.Engine && !TOOLS.includes(t)).map((t) => t.Engine && <t.Engine key={t.key} />)}</>;
 }
 
-function Idle({ flash, media, listening, timer, layout, badge }: { flash: Flash | null; media: ReturnType<typeof useMedia>; listening: boolean; timer?: Timer; layout: LayoutSettings; badge?: LiveBadge }) {
+/** The pet goes on its side of the collapsed notch; the opposite side gets an equal spacer so the camera stays centred. */
+function PetSlot({ side, at }: { side: PetSide; at: "left" | "right" }) {
+  if (side === "off") return null;
+  return side === at ? <IdlePet /> : <span className="idle-pet-sp" />;
+}
+
+function Idle({ flash, media, listening, timer, layout, badge, petSide }: { petSide: PetSide; flash: Flash | null; media: ReturnType<typeof useMedia>; listening: boolean; timer?: Timer; layout: LayoutSettings; badge?: LiveBadge }) {
   if (flash) {
     const Icon = flash.tone === "error" || flash.tone === "warn" ? TriangleAlert : Check;
     return (
@@ -655,6 +668,7 @@ function Idle({ flash, media, listening, timer, layout, badge }: { flash: Flash 
   if (timer) {
     return (
       <div className="idle">
+        <PetSlot side={petSide} at="left" />
         <TimerPill timer={timer} />
         <span className="camera-gap" />
         {media.active && media.playing ? (
@@ -667,12 +681,14 @@ function Idle({ flash, media, listening, timer, layout, badge }: { flash: Flash 
         ) : (
           <span className="idle-timer-spacer" />
         )}
+        <PetSlot side={petSide} at="right" />
         {listening && <Mic className="idle-mic" size={12} />}
       </div>
     );
   }
   return (
     <div className="idle">
+      <PetSlot side={petSide} at="left" />
       {media.active && media.playing ? (
         <>
           {media.art ? <img className="idle-art" src={media.art} alt="" /> : <span className="idle-art placeholder" />}
@@ -689,6 +705,7 @@ function Idle({ flash, media, listening, timer, layout, badge }: { flash: Flash 
       ) : (
         <span className="camera-gap" />
       )}
+      <PetSlot side={petSide} at="right" />
       {listening && <Mic className="idle-mic" size={12} />}
     </div>
   );

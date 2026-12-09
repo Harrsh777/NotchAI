@@ -24,7 +24,7 @@ export function Footer() {
   const action = (a: Parameters<typeof run>[0], label: string) => {
     const href = a === "download" ? null : hrefFor(a);
     return href ? (
-      <a href={href} target={href.startsWith("mailto:") ? undefined : "_blank"} rel="noopener noreferrer" className="transition hover:text-ink">{label}</a>
+      <a href={href} target={href.startsWith("mailto:") || href.startsWith("/") ? undefined : "_blank"} rel="noopener noreferrer" className="transition hover:text-ink">{label}</a>
     ) : (
       <button onClick={() => run(a)} className="text-left transition hover:text-ink">{label}</button>
     );

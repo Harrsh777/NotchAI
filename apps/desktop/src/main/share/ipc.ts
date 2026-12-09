@@ -1,12 +1,15 @@
-import { app, clipboard, shell, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { app, BrowserWindow, clipboard, dialog, shell, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
+import { createWriteStream, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { unlink } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { MailAssistAction, MailDraftText, MailProvider, MailSendRequest, ShareCreateRequest, ShareOptions } from "../../shared/share";
 import { apiFetch, AuthRequiredError } from "../auth";
 import { dropAi } from "../drop";
 import { dropTempRoot } from "../drop/paths";
-import { getFile } from "../drop/registry";
+import { getFile, registerPaths } from "../drop/registry";
 import { MailClient } from "./mailclient";
 import { ShareClient, type UrlStore } from "./client";
 
@@ -154,6 +157,34 @@ export function registerShareMailIpc(handle: Handle, on: On) {
   handle("share:delete-all", () => guard(() => share.removeAll()));
   handle("share:new-link", (_e, id: unknown) => guard(() => share.newLink(str(id, 64))));
   handle("share:preview", (_e, id: unknown) => guard(() => share.preview(str(id, 64))));
+  // ----- Cloud: pick files to store, and save a stored file back to this PC -----
+  handle("cloud:pick", async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const opts: Electron.OpenDialogOptions = { title: "Upload to your cloud", properties: ["openFile", "multiSelections"] };
+    const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    return r.canceled ? [] : registerPaths(r.filePaths.slice(0, 50));
+  });
+  handle("cloud:download", async (e, id: unknown) => {
+    try {
+      const info = await share.downloadInfo(str(id, 64));
+      const win = BrowserWindow.fromWebContents(e.sender);
+      const opts: Electron.SaveDialogOptions = { title: "Save to this PC", defaultPath: join(app.getPath("downloads"), info.name) };
+      const pick = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+      if (pick.canceled || !pick.filePath) return { ok: true as const, value: null };
+      const res = await fetch(info.url, { signal: AbortSignal.timeout(30 * 60_000) });
+      if (!res.ok || !res.body) throw new Error(`The download failed (HTTP ${res.status}).`);
+      try {
+        await pipeline(Readable.fromWeb(res.body as never), createWriteStream(pick.filePath));
+      } catch (err) {
+        await unlink(pick.filePath).catch(() => {});
+        throw err;
+      }
+      shell.showItemInFolder(pick.filePath);
+      return { ok: true as const, value: pick.filePath };
+    } catch (err) {
+      return { ok: false as const, error: (err as Error).message || "The download failed." };
+    }
+  });
   handle("share:copy", (_e, text: unknown) => clipboard.writeText(str(text, 2000)));
   handle("share:open", async (_e, url: unknown) => {
     try {

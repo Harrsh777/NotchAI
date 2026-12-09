@@ -207,6 +207,6 @@ export function registerDropIpc(handle: Handle, on: On) {
   handle("drop:output-dir", () => outputDir());
   handle("drop:provider", () => {
     const p: ProviderId = store().getSettings().ai.provider;
-    return p === "notchai" ? "NotchAI (Amazon Bedrock)" : (PROVIDERS.find((x) => x.id === p)?.name ?? p);
+    return p === "notchai" ? "NotchAI" : (PROVIDERS.find((x) => x.id === p)?.name ?? p);
   });
 }

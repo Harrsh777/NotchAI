@@ -29,7 +29,9 @@ import type {
   StudioSection,
   TranscribeSession,
   WakeState,
+
 } from "../shared/types";
+import type { UpdateStatus } from "../shared/update";
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 type Rect = { x: number; y: number; width: number; height: number };
@@ -118,6 +120,13 @@ const api = {
     spotify: (query: string): Promise<ActionResult> => ipcRenderer.invoke("actions:spotify", query),
     media: (action: "toggle" | "pause" | "resume" | "next" | "prev"): Promise<ActionResult> => ipcRenderer.invoke("actions:media", action),
   },
+  update: {
+    status: (): Promise<UpdateStatus> => ipcRenderer.invoke("update:status"),
+    check: (): Promise<UpdateStatus> => ipcRenderer.invoke("update:check"),
+    /** Closes the app, installs the downloaded version and reopens. */
+    install: (): Promise<boolean> => ipcRenderer.invoke("update:install"),
+    onChange: (cb: (s: UpdateStatus) => void) => subscribe("update:changed", cb),
+  },
   wake: {
     status: (): Promise<WakeState> => ipcRenderer.invoke("wake:status"),
     onChange: (cb: (s: WakeState) => void) => subscribe("wake:changed", cb),
@@ -174,6 +183,9 @@ const api = {
     newLink: (id: string): Promise<Result<ShareItem>> => ipcRenderer.invoke("share:new-link", id),
     preview: (id: string): Promise<Result<SharePreview>> => ipcRenderer.invoke("share:preview", id),
     copy: (text: string): Promise<void> => ipcRenderer.invoke("share:copy", text),
+    /** Cloud: choose files to store (registered like dropped files), and save a stored file to this PC. Resolves null when the save dialog is cancelled. */
+    pickForCloud: (): Promise<DropFile[]> => ipcRenderer.invoke("cloud:pick"),
+    download: (id: string): Promise<Result<string | null>> => ipcRenderer.invoke("cloud:download", id),
     open: (url: string): Promise<boolean> => ipcRenderer.invoke("share:open", url),
   },
   mail: {

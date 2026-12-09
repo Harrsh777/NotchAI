@@ -15,7 +15,9 @@ const PLANS = [
     name: "Free",
     tagline: "Everything NotchAI does, with daily limits.",
     features: [
-      "Every tile, the dock, wallpapers and the system monitor",
+      "Every tile, the dock, wallpapers, smart screen recording and the system monitor",
+      "Mailbox: send email with attachments and see the emails that matter",
+      "Shareable links, the morning hello and your pet",
       "Luma assistant: chat, voice and screen context",
       "Voice-follow teleprompter",
       "NotchDrop file tools on your PC",

@@ -60,7 +60,8 @@ public static class Ico {
     IntPtr hbm; if (f.GetImage(new SIZE { cx = px, cy = px }, 0x4, out hbm) != 0) return "";
     try {
       BITMAP bm; GetObject(hbm, Marshal.SizeOf(typeof(BITMAP)), out bm);
-      using (var bmp = new Bitmap(bm.bmWidth, bm.bmHeight, bm.bmWidthBytes, PixelFormat.Format32bppPArgb, bm.bmBits))
+      /* the shell hands back a bottom-up bitmap: read the rows from the last one up with a negative stride */
+      using (var bmp = new Bitmap(bm.bmWidth, bm.bmHeight, -bm.bmWidthBytes, PixelFormat.Format32bppPArgb, new IntPtr(bm.bmBits.ToInt64() + (long)bm.bmWidthBytes * (bm.bmHeight - 1))))
       using (var ms = new MemoryStream()) { bmp.Save(ms, ImageFormat.Png); return Convert.ToBase64String(ms.ToArray()); }
     } finally { DeleteObject(hbm); }
   }

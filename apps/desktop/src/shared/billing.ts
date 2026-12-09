@@ -24,8 +24,10 @@ export interface PlanInfo {
 export type SubscriptionStatus = "none" | "created" | "authenticated" | "active" | "pending" | "halted" | "cancelled" | "completed" | "expired";
 
 export interface BillingStatus {
-  /** False until Razorpay keys and plan ids are configured on the server. */
+  /** False until Razorpay keys are configured on the server. */
   configured: boolean;
+  /** "prepaid": Pro is bought for a month or a year at a time and does not renew. "subscription": Razorpay renews it. */
+  mode?: "prepaid" | "subscription";
   plan: PlanId;
   status: SubscriptionStatus;
   interval?: BillingInterval;

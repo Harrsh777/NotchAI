@@ -1,7 +1,7 @@
 {
   "name": "@notchai/desktop",
   "private": true,
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "NotchAI - the AI that lives under your webcam",
   "main": "out/main/index.js",
   "scripts": {
@@ -17,6 +17,7 @@
     "@google/genai": "^3.7.0",
     "@napi-rs/canvas": "^1.2.1",
     "docx": "^9.16.2",
+    "electron-updater": "^6.8.11",
     "fflate": "^0.8.4",
     "ffmpeg-static": "^5.3.0",
     "ical.js": "^2.2.1",

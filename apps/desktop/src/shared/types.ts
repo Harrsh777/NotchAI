@@ -1,5 +1,6 @@
 // Types shared by the main process, preload bridge and renderer windows.
 import type { DropSettings } from "./drop";
+import type { TileLayout } from "./tiles";
 
 export type Theme = "midnight" | "graphite" | "glass" | "liquid";
 export type Accent = "amber" | "violet" | "cyan" | "rose" | "lime";
@@ -63,6 +64,7 @@ export interface Settings {
   launchAtLogin: boolean;
   /** A "hello" greeting in the notch the first time the PC wakes up each morning. */
   morningHello: boolean;
+  /** true: the notch opens when the pointer rests on it; false: it opens only when clicked. */
   hoverToExpand: boolean;
   theme: Theme;
   accent: Accent;
@@ -86,6 +88,8 @@ export interface Settings {
   /** Look and animation of the dock. */
   dockStyle: DockStyle;
   layout: LayoutSettings;
+  /** Order of the home-screen tiles and which ones are removed. */
+  tiles: TileLayout;
   drop: DropSettings;
 }
 
@@ -139,7 +143,7 @@ export interface ProviderInfo {
 }
 
 export const PROVIDERS: ProviderInfo[] = [
-  { id: "notchai", name: "NotchAI", tagline: "Included · Amazon Bedrock", needsKey: false },
+  { id: "notchai", name: "NotchAI", tagline: "Included with your plan", needsKey: false },
   { id: "anthropic", name: "Anthropic Claude", tagline: "Your Anthropic API key", needsKey: true, keyUrl: "https://console.anthropic.com/settings/keys", keyPlaceholder: "sk-ant-…" },
   { id: "openai", name: "OpenAI", tagline: "Your OpenAI API key", needsKey: true, keyUrl: "https://platform.openai.com/api-keys", keyPlaceholder: "sk-…" },
   { id: "gemini", name: "Google Gemini", tagline: "Your Google AI Studio key", needsKey: true, keyUrl: "https://aistudio.google.com/apikey", keyPlaceholder: "AIza…" },
@@ -292,7 +296,7 @@ export type NotchCommand =
   | { type: "greet" }
   | { type: "collapse" };
 
-export type StudioSection = "scripts" | "notes" | "history" | "share" | "mail" | "inbox" | "account" | "billing" | "settings" | "help";
+export type StudioSection = "scripts" | "notes" | "history" | "cloud" | "share" | "mail" | "inbox" | "account" | "billing" | "settings" | "help";
 
 export const DEFAULT_SETTINGS: Settings = {
   displayId: null,
@@ -325,6 +329,7 @@ export const DEFAULT_SETTINGS: Settings = {
     clock24h: false,
     showTabs: true,
   },
+  tiles: { order: [], hidden: [] },
   drop: { cloudConsent: "ask", outputDir: "", ocrLanguages: "eng", translateTo: "English" },
 };
 

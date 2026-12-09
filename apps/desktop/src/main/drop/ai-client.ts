@@ -6,7 +6,7 @@ import { taskPrompt, type Task } from "./task-prompts";
 
 /**
  * AI for NotchDrop. Two transports, same behaviour:
- *  - NotchAI (default): POST /v1/task on the NotchAI API → Amazon Bedrock. AWS credentials never exist on the PC.
+ *  - NotchAI (default): POST /v1/task on the NotchAI API. AWS credentials never exist on the PC.
  *  - Bring-your-own-key: straight from this PC to the user's provider (Anthropic, OpenAI, Gemini, OpenAI-compatible).
  * Both get per-request timeouts, retries for transient failures (only while nothing has streamed yet, so answers
  * are never spliced together) and usage accounting.
@@ -76,7 +76,7 @@ async function withRetries<T>(signal: AbortSignal, attempt: () => Promise<T>, pr
 
 /** NotchAI cloud: SSE stream of meta/delta/done/error events. */
 export function serverAiClient(fetcher: Fetcher, onUsage?: (u: AiUsage, provider: string) => void): AiClient {
-  const provider = "NotchAI (Amazon Bedrock)";
+  const provider = "NotchAI";
   return {
     provider,
     async complete(req: AiRequest, o) {

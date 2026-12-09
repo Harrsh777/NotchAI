@@ -10,6 +10,7 @@ import * as sync from "./sync.js";
 import * as billing from "./billing.js";
 import * as share from "./share.js";
 import * as mail from "./mail.js";
+import * as admin from "./admin.js";
 import { handlePublic } from "./sharepub.js";
 import { HttpError, json, parseBody, SECURITY_HEADERS, type Request, type Sink } from "./http.js";
 
@@ -158,8 +159,12 @@ export async function handle(req: Request, sink: Sink) {
       if (path === "/v1/auth/refresh") return await auth.refresh(req, sink);
     }
 
+    // ----- public: admin dashboard sign-in (only an admin account ever receives a token) -----
+    if (method === "POST" && path === "/v1/admin/login") return await admin.login(req, sink);
+
     // ----- public: Razorpay webhooks (authenticated by HMAC signature, not by a user token) -----
     if (method === "POST" && path === "/v1/billing/webhook") return await billing.webhook(req, sink);
+    if (method === "POST" && path === "/v1/billing/verify") return await billing.verify(req, sink);
 
     // ----- public: NotchShare pages (the link's token is the capability) and the OAuth return for NotchMail -----
     if (path.startsWith("/s/") && (await handlePublic(req, sink))) return;
@@ -187,6 +192,7 @@ export async function handle(req: Request, sink: Sink) {
     if (method === "POST" && path === "/v1/sync") return await sync.push(req, sink, who.sub);
     if (method === "DELETE" && path === "/v1/sync") return await sync.deleteData(req, sink, who.sub);
     if (method === "DELETE" && path === "/v1/account") return await sync.deleteAccount(req, sink, who.sub, token);
+    if (await admin.route(req, sink, who.sub)) return;
     if (await share.route(req, sink, who.sub)) return;
     if (await mail.route(req, sink, who.sub)) return;
     json(sink, 404, { error: "Not found" });

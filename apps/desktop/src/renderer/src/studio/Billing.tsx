@@ -59,13 +59,13 @@ export function BillingPage({ onPlan }: { onPlan(p: PlanId): void }) {
   }, []);
 
   // After checkout opens in the browser, watch for the webhook to activate the plan (up to 10 minutes).
-  const watch = (from: PlanId) => {
+  const watch = (from: PlanId, endsFrom?: number) => {
     setWaiting(true);
     window.clearInterval(poll.current);
     const started = Date.now();
     poll.current = window.setInterval(async () => {
       const s = await load();
-      if (s && s.plan !== from && (s.status === "active" || s.status === "authenticated")) {
+      if (s && (s.status === "active" || s.status === "authenticated") && (s.plan !== from || (s.renewsAt ?? 0) > (endsFrom ?? Infinity))) {
         window.clearInterval(poll.current);
         setWaiting(false);
         toast(`You're on ${s.plans.find((p) => p.id === s.plan)?.name ?? s.plan}. Thank you!`);
@@ -83,7 +83,7 @@ export function BillingPage({ onPlan }: { onPlan(p: PlanId): void }) {
     setBusy(null);
     if (!r.ok) return toast(("error" in r && r.error) || "Couldn't start checkout.", true);
     toast("Checkout opened in your browser");
-    watch(b.plan);
+    watch(b.plan, b.renewsAt ?? 0);
   };
 
   const cancel = async () => {
@@ -165,7 +165,7 @@ export function BillingPage({ onPlan }: { onPlan(p: PlanId): void }) {
               <h3>{current?.name ?? b.plan} plan</h3>
               <p>
                 {paid
-                  ? [STATUS_TEXT[b.status] ?? b.status, b.interval === "yearly" ? "billed yearly" : b.interval === "monthly" ? "billed monthly" : "", renews ? (b.cancelAtPeriodEnd || b.status === "cancelled" ? `ends ${renews}` : `renews ${renews}`) : ""].filter(Boolean).join(" · ")
+                  ? [STATUS_TEXT[b.status] ?? b.status, b.mode === "prepaid" ? (b.interval === "yearly" ? "1-year pass" : "1-month pass") : b.interval === "yearly" ? "billed yearly" : b.interval === "monthly" ? "billed monthly" : "", renews ? (b.cancelAtPeriodEnd || b.status === "cancelled" ? `ends ${renews}` : `renews ${renews}`) : ""].filter(Boolean).join(" · ")
                   : "Free forever. Upgrade any time for higher limits."}
               </p>
             </div>
@@ -215,7 +215,10 @@ export function BillingPage({ onPlan }: { onPlan(p: PlanId): void }) {
                   <p className="plan-tagline">{p.tagline}</p>
                   <div className="plan-price">
                     {p.id === "free" ? (
-                      <b>Free</b>
+                      <>
+                        <b>{formatPrice(0, b.plans.find((x) => x.id === "pro")?.prices[0]?.currency ?? "USD")}</b>
+                        <span>forever</span>
+                      </>
                     ) : price ? (
                       <>
                         <b>{formatPrice(price.amount, price.currency)}</b>
@@ -253,11 +256,11 @@ export function BillingPage({ onPlan }: { onPlan(p: PlanId): void }) {
                     <button
                       className={`btn ${p.id === "pro" ? "primary" : ""}`}
                       onClick={() => subscribe(p.id)}
-                      disabled={!b.configured || !price || isCurrent || !!paid || !!busy}
+                      disabled={!b.configured || !price || (!!paid && !(b.mode === "prepaid" && isCurrent)) || !!busy}
                     >
-                      {isCurrent ? "Your current plan" : busy === p.id ? "Opening checkout…" : (
+                      {isCurrent && b.mode !== "prepaid" ? "Your current plan" : busy === p.id ? "Opening checkout…" : (
                         <>
-                          <CreditCard size={14} /> Upgrade to {p.name}
+                          <CreditCard size={14} /> {isCurrent ? `Extend Pro by ${interval === "yearly" ? "a year" : "a month"}` : `Upgrade to ${p.name}`}
                         </>
                       )}
                     </button>
@@ -267,9 +270,10 @@ export function BillingPage({ onPlan }: { onPlan(p: PlanId): void }) {
             })}
           </div>
           <p className="bill-note">
-            Checkout opens on Razorpay's secure page in your browser, with the payment methods Razorpay supports for subscriptions. NotchAI never sees your card or bank details. Your plan
-            updates here automatically once the payment goes through. Subscriptions renew automatically and you can cancel any time; you keep your plan until the end of the
-            paid period.
+            Checkout opens on Razorpay's secure page in your browser. NotchAI never sees your card or bank details. Your plan updates here automatically once the payment goes through.{" "}
+            {b?.mode === "prepaid"
+              ? "Pro is paid once for a month or a year and does not renew by itself. Buy again any time to add more time; it is added to the end of your current period."
+              : "Subscriptions renew automatically and you can cancel any time; you keep your plan until the end of the paid period."}
           </p>
 
         </>

@@ -116,7 +116,7 @@
   height: 32px;
   display: flex;
   align-items: center;
-  padding: 0 10px;
+  padding: 0 14px;
   gap: 8px;
 }
 .idle-art {
@@ -1295,6 +1295,7 @@
 .idle-clock {
   font-size: 12px;
   font-weight: 650;
+  letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
   color: var(--text);
   white-space: nowrap;
@@ -1918,3 +1919,18 @@
   color: var(--text-3);
   font-size: 11px;
 }
+
+/* ===== The pet in the collapsed notch ===== */
+.idle-pet,
+.idle-pet-sp {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+.idle-pet {
+  display: grid;
+  place-items: center;
+  margin: 0 -2px;
+}
+.idle-pet .pet-art { display: contents; }
+.idle-pet svg { width: 22px; height: 22px; overflow: hidden; }

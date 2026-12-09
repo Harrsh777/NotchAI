@@ -484,11 +484,11 @@ const TOPICS: Topic[] = [
     summary: "Use NotchAI's models or bring your own key.",
     tone: "indigo",
     icon: <Sparkles />,
-    keywords: "ai model provider key api byok anthropic claude openai gpt gemini ollama lm studio groq openrouter bedrock",
+    keywords: "ai model provider key api byok anthropic claude openai gpt gemini ollama lm studio groq openrouter",
     body: (go) => (
       <>
         <p>
-          By default Luma and NotchDrop use <b>NotchAI</b>, which runs on Amazon Bedrock through your account. There's nothing to set up.
+          By default Luma and NotchDrop use <b>NotchAI</b>, which is included with your account. There's nothing to set up.
         </p>
         <p>
           To use your own provider, open <Link onClick={() => go("settings", "ai")}>Settings → AI model</Link> and choose Anthropic Claude, OpenAI, Google Gemini or any

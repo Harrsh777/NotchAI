@@ -26,6 +26,7 @@ import { clearAllKeys, clearKey, keyStatus, migrateLegacyKeys, setSecretScope } 
 import { activity, authState, cancelSignIn, deleteAccount, isSignedIn, onAuth, restoreSession, signOut, startSignIn } from "./auth";
 import { initSync, syncNow } from "./sync";
 import { addFeed, getCalendar, onCalendar, removeFeed, startCalendar, stopCalendar, syncCalendars } from "./calendar";
+import { checkForUpdates, getUpdateStatus, initUpdater, installNow, stopUpdater } from "./updater";
 import { configureWake, getWakeStatus, onWakeStatus, setWakeEnabled, stopWake } from "./wake";
 import { media as mediaAction, openApp, playOnSpotify } from "./actions";
 import { captureActiveScreen } from "./screenshot";
@@ -155,6 +156,9 @@ function buildTrayMenu() {
         click: (i) => store().updateSettings({ launchAtLogin: i.checked }),
       },
       { type: "separator" },
+      ...(getUpdateStatus().state === "ready"
+        ? [{ label: `Restart to update to ${getUpdateStatus().version}`, click: () => void installNow() }, { type: "separator" as const }]
+        : []),
       { label: "Quit NotchAI", click: () => app.quit() },
     ]),
   );
@@ -340,6 +344,13 @@ function registerIpc() {
   handle("system:open-external", (_e, url: string) => openExternal(str(url, 2000)));
 
   handle("wake:status", () => getWakeStatus());
+  handle("update:status", () => getUpdateStatus());
+  handle("update:check", () => checkForUpdates());
+  handle("update:install", () => installNow());
+  handle("tool:hello:preview", () => {
+    if (!isNotchVisible()) setNotchVisible(true);
+    sendNotchCommand({ type: "greet" });
+  });
   on("notch:shape", (_e, rect: { width: number; height: number }) => setNotchShape(rect));
 
   // NotchDrop: drag-and-drop file assistant.
@@ -444,6 +455,10 @@ app.whenReady().then(async () => {
     if (!isNotchVisible()) setNotchVisible(true);
     sendNotchCommand({ type: "wake", rest: rest.slice(0, 500) });
   });
+  initUpdater((st) => {
+    for (const w of allWindows()) w.webContents.send("update:changed", st);
+    buildTrayMenu();
+  });
   onWakeStatus((st) => {
     for (const w of allWindows()) w.webContents.send("wake:changed", st);
   });
@@ -459,6 +474,7 @@ app.whenReady().then(async () => {
 // The app lives in the tray: closing Studio must not quit.
 app.on("window-all-closed", () => {});
 app.on("will-quit", () => {
+  stopUpdater();
   globalShortcut.unregisterAll();
   stopMedia();
   stopWake();

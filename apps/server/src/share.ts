@@ -5,6 +5,7 @@ import { config } from "./config.js";
 import { checkContent, cleanFilename, extOf, isBlocked, safeMime, type PreviewKind } from "./filetypes.js";
 import { HttpError, json, parseBody, type Request, type Sink } from "./http.js";
 import { dueAttrs, NOT_DUE, shareTable, type Item } from "./kv.js";
+import { planFor, type PlanId } from "./billing.js";
 import { checkLimits } from "./security.js";
 import { objectStore } from "./storage.js";
 
@@ -218,7 +219,15 @@ export interface CreateInput {
   settings: ShareSettings;
 }
 
-function validateCreate(body: any): CreateInput {
+/** What a plan may store: Free is smaller than Pro, Enterprise has the most room. */
+export function planShareLimits(plan: PlanId) {
+  const s = config.share;
+  if (plan === "free") return { maxFileBytes: Math.min(s.freeMaxFileBytes, s.maxFileBytes), quotaBytes: Math.min(s.freeQuotaBytes, s.userQuotaBytes), maxActive: Math.min(s.freeMaxActiveShares, s.maxActiveShares), name: "Free" };
+  if (plan === "pro") return { maxFileBytes: s.maxFileBytes, quotaBytes: s.userQuotaBytes, maxActive: s.maxActiveShares, name: "Pro" };
+  return { maxFileBytes: s.maxFileBytes, quotaBytes: s.userQuotaBytes * 4, maxActive: s.maxActiveShares * 4, name: "Enterprise" };
+}
+
+function validateCreate(body: any, plan: PlanId): CreateInput {
   const kind = body.kind === "text" ? "text" : "file";
   const settings = parseSettings(body.settings);
   if (kind === "text") {
@@ -231,16 +240,18 @@ function validateCreate(body: any): CreateInput {
   if (isBlocked(name)) throw new HttpError(400, `.${extOf(name)} files (programs and scripts) can't be shared.`);
   const size = Number(body.size);
   if (!Number.isInteger(size) || size <= 0) throw new HttpError(400, "The file is empty or its size is missing.");
-  if (size > config.share.maxFileBytes) throw new HttpError(413, `Files up to ${Math.round(config.share.maxFileBytes / 1048576)} MB can be shared.`);
+  const cap = planShareLimits(plan);
+  if (size > cap.maxFileBytes) throw new HttpError(413, `The ${cap.name} plan can share files up to ${Math.round(cap.maxFileBytes / 1048576)} MB.${plan === "free" ? " Upgrade to Pro for bigger files." : ""}`);
   const checksum = typeof body.checksum === "string" && /^[a-f0-9]{64}$/i.test(body.checksum) ? body.checksum.toLowerCase() : undefined;
   return { kind, name, size, checksum, settings };
 }
 
-async function enforceQuota(sub: string, add: number) {
+async function enforceQuota(sub: string, add: number, plan: PlanId) {
+  const cap = planShareLimits(plan);
   const [fs, ls] = await Promise.all([files.list(sub), links.list(sub)]);
   const used = fs.filter((f) => f.status !== "deleting").reduce((n, f) => n + f.size, 0);
-  if (used + add > config.share.userQuotaBytes) throw new HttpError(413, `That would go over your ${Math.round(config.share.userQuotaBytes / 1073741824)} GB sharing storage. Delete or let some shares expire first.`);
-  if (ls.filter((l) => l.status === "active" || l.status === "pending").length >= config.share.maxActiveShares) throw new HttpError(429, "You have too many active shares. Delete some first.");
+  if (used + add > cap.quotaBytes) throw new HttpError(413, `That would go over your ${cap.name} plan's ${Math.round((cap.quotaBytes / 1073741824) * 10) / 10} GB of storage. Delete some files${plan === "free" ? " or upgrade to Pro" : ""}.`);
+  if (ls.filter((l) => l.status === "active" || l.status === "pending").length >= cap.maxActive) throw new HttpError(429, `Your ${cap.name} plan allows ${cap.maxActive} active shares. Delete some${plan === "free" ? " or upgrade to Pro" : ""}.`);
 }
 
 async function writeShare(sub: string, input: CreateInput, now: number) {
@@ -306,8 +317,9 @@ async function activate(sub: string, file: FileRec, link: LinkRec, now: number) 
 
 export async function createShare(sub: string, body: any, base: string, now = Date.now()) {
   if (await isShareBanned(sub)) throw new HttpError(403, "Link sharing is turned off for this account. Contact support if you think this is a mistake.");
-  const input = validateCreate(body);
-  await enforceQuota(sub, input.kind === "text" ? Buffer.byteLength(input.text!) : input.size!);
+  const plan = await planFor(sub);
+  const input = validateCreate(body, plan);
+  await enforceQuota(sub, input.kind === "text" ? Buffer.byteLength(input.text!) : input.size!, plan);
   const { file, link } = await writeShare(sub, input, now);
   const store = objectStore();
   if (input.kind === "text") {
@@ -454,6 +466,15 @@ export async function ownerPreview(sub: string, id: string) {
   return { kind, url };
 }
 
+/** The owner saving their own file back to a PC: a short-lived attachment URL. Works for links that have since expired or hit a limit. */
+export async function ownerDownload(sub: string, id: string) {
+  const link = await ownedLink(sub, id);
+  const file = await files.get(sub, link.fileId);
+  if (!file || file.status === "deleting" || file.status === "pending") throw new HttpError(410, "This file is no longer stored.");
+  const url = await objectStore().presignGet(file.storageKey, { filename: file.name, inline: false, mime: file.mime, seconds: 300 });
+  return { url, name: file.name, size: file.size };
+}
+
 export async function deleteAllForUser(sub: string) {
   const all = await shareTable().query(pk(sub));
   for (const item of all) {
@@ -575,7 +596,7 @@ export async function route(req: Request, sink: Sink, sub: string): Promise<bool
     return true;
   }
   const base = publicBase(req);
-  const m = /^\/v1\/share(?:\/([A-Za-z0-9_-]+))?(?:\/(complete|revoke|rotate|preview))?$/.exec(path);
+  const m = /^\/v1\/share(?:\/([A-Za-z0-9_-]+))?(?:\/(complete|revoke|rotate|preview|download))?$/.exec(path);
   if (!m) return false;
   const [, id, action] = m;
   const ctx = { ip: req.ip, ua: req.userAgent, sub };
@@ -617,6 +638,10 @@ export async function route(req: Request, sink: Sink, sub: string): Promise<bool
   }
   if (id && action === "preview" && method === "GET") {
     json(sink, 200, await ownerPreview(sub, id));
+    return true;
+  }
+  if (id && action === "download" && method === "GET") {
+    json(sink, 200, await ownerDownload(sub, id));
     return true;
   }
   if (id && !action && method === "PATCH") {

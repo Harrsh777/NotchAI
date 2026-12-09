@@ -14,6 +14,8 @@ A Dynamic-Island-style notch for Windows that sits under your webcam: a voice-fo
 - **NotchDrop:** drop a file on the notch to convert, compress, OCR, remove backgrounds, zip, summarise, translate or transcribe it.
 - **Capture tools:** screenshots, grab text from the screen, and search what you captured.
 - **Now playing and calendar:** media controls and your next meeting in the notch.
+- **Shareable links:** send a file as a short link with an expiry and an optional password.
+- **Morning hello and pet:** the notch greets you the first time you open your laptop each morning, and a pet companion lives in the notch.
 - **Mailbox:** connect Gmail, Outlook, Yahoo, iCloud or any SMTP/IMAP server with an app password. Send mail with attachments, and see the emails that matter, sorted on your PC (optional AI refinement). Passwords are encrypted with the OS keystore.
 - **Invisible on screen share:** the notch is excluded from recordings and screen shares.
 - **Accounts and sync:** scripts, notes and settings follow your account.

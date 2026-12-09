@@ -4,14 +4,16 @@ import type { NextConfig } from "next";
 const api = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
 const csp = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'" + (process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""),
+  // Razorpay Standard Checkout (the /checkout page) loads its script and opens its payment window in a frame.
+  "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com" + (process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""),
+  "frame-src https://api.razorpay.com https://checkout.razorpay.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://*.razorpay.com",
   "font-src 'self' data:",
-  `connect-src 'self' ${api}${process.env.NODE_ENV === "development" ? " ws:" : ""}`.trim(),
+  `connect-src 'self' ${api} https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com${process.env.NODE_ENV === "development" ? " ws:" : ""}`.trim(),
   "frame-ancestors 'none'",
   "base-uri 'self'",
-  "form-action 'self'",
+  "form-action 'self' https://api.razorpay.com",
   "object-src 'none'",
 ].join("; ");
 

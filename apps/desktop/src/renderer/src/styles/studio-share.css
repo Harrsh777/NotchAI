@@ -341,3 +341,54 @@
   font-size: 12px;
   line-height: 1.55;
 }
+
+/* Cloud */
+.cl-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 22px 16px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  border: 1.5px dashed var(--line-2);
+  color: var(--text-2);
+  cursor: pointer;
+  text-align: center;
+  transition: background 0.15s, border-color 0.15s;
+}
+.cl-drop:hover,
+.cl-drop.over {
+  background: var(--panel);
+  border-color: var(--accent);
+}
+.cl-drop b { color: var(--text); font-size: 13.5px; }
+.cl-drop span { font-size: 12px; }
+.cl-up {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.cl-up.bad { border-color: var(--danger); }
+.cl-up-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-up-t { color: var(--text-2); flex: none; }
+.cl-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.cl-bar .input { flex: 1; max-width: 320px; }
+.cl-used { color: var(--text-2); font-size: 12px; margin-left: auto; }
+.cl-qr {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--line);
+}
+.cl-qr-img { width: 112px; height: 112px; flex: none; border-radius: 8px; overflow: hidden; background: #fff; }
+.cl-qr-img svg { width: 100%; height: 100%; display: block; }
+.cl-qr div { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
+.cl-qr b { color: var(--text); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }

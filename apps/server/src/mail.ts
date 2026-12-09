@@ -8,6 +8,7 @@ import { mailTable, type Item } from "./kv.js";
 import { htmlToText, textToHtml, type MimeAttachment } from "./mime.js";
 import { identityFromIdToken, isProvider, MailError, PROVIDERS, type MailErrorCode, type ProviderId } from "./mailproviders.js";
 import { publicBase } from "./share.js";
+import { planFor, planMultiplier } from "./billing.js";
 import { checkLimits, hashId } from "./security.js";
 import { oauthResultPage, pageCsp } from "./sharepage.js";
 import { objectStore } from "./storage.js";
@@ -466,7 +467,7 @@ export async function route(req: Request, sink: Sink, sub: string): Promise<bool
   }
   if (method === "POST" && path === "/v1/mail/attachments") return json(sink, 200, await stageAttachment(sub, parseBody(req.body))), true;
   if (method === "POST" && path === "/v1/mail/send") {
-    if (await checkLimits("mailsend", sub)) return json(sink, 429, { code: "rate_limited", error: "You're sending too quickly. Wait a moment." }), true;
+    if (await checkLimits("mailsend", sub, planMultiplier(await planFor(sub)))) return json(sink, 429, { code: "rate_limited", error: "You're sending too quickly. Wait a moment." }), true;
     try {
       json(sink, 200, await sendMail(sub, parseBody(req.body), ctx));
     } catch (err) {

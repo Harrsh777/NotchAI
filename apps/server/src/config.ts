@@ -47,6 +47,10 @@ export const config = {
     /** Active (not deleted) storage per user. */
     userQuotaBytes: Number(env.SHARE_USER_QUOTA_BYTES ?? 2 * 1024 * 1024 * 1024),
     maxActiveShares: Number(env.SHARE_MAX_ACTIVE ?? 500),
+    /** What the Free plan gets of the above (Pro gets them in full; Enterprise 4x the storage). */
+    freeMaxFileBytes: Number(env.SHARE_FREE_MAX_FILE_BYTES ?? 100 * 1024 * 1024),
+    freeQuotaBytes: Number(env.SHARE_FREE_QUOTA_BYTES ?? 1024 * 1024 * 1024),
+    freeMaxActiveShares: Number(env.SHARE_FREE_MAX_ACTIVE ?? 50),
     /** Bytes served through a user's links per UTC day (paid plans multiply it). Protects against runaway bandwidth. */
     dailyEgressBytes: Number(env.SHARE_DAILY_EGRESS_BYTES ?? 5 * 1024 * 1024 * 1024),
     /** Lifetime of storage URLs behind a download, and behind an inline preview / media player. */
@@ -95,6 +99,13 @@ export const config = {
     webhookSecret: env.RAZORPAY_WEBHOOK_SECRET ?? "",
     proMonthlyPlanId: env.RAZORPAY_PRO_MONTHLY_PLAN_ID ?? "",
     proYearlyPlanId: env.RAZORPAY_PRO_YEARLY_PLAN_ID ?? "",
+    /**
+     * One-off Pro purchases through Razorpay Standard Checkout (orders), used whenever no subscription plan ids are
+     * configured. A purchase buys a fixed period of Pro; it does not renew by itself. Prices are in minor units (cents).
+     */
+    currency: (env.PRO_CURRENCY ?? "USD").toUpperCase(),
+    priceMonthly: Number(env.PRO_PRICE_MONTHLY_CENTS ?? 900),
+    priceYearly: Number(env.PRO_PRICE_YEARLY_CENTS ?? 9000),
     /** Enterprise "Contact sales" link (mailto: or https:). Omitted from the plan list when empty. */
     salesContact: env.NOTCH_SALES_CONTACT ?? "",
     /** Limit multipliers for paid plans (chat, NotchDrop tasks, voice). */
@@ -103,6 +114,12 @@ export const config = {
     /** Days a "pending" (failed renewal, retrying) subscription keeps paid limits. */
     graceDays: Number(env.BILLING_GRACE_DAYS ?? 3),
   },
+
+  /**
+   * Who may open the admin dashboard: Cognito user ids (subs), comma separated in ADMIN_SUBS. Anyone not listed gets
+   * "not found" from every /v1/admin route. Defaults to the owner account listed below; set the variable to change it.
+   */
+  adminSubs: new Set((env.ADMIN_SUBS ?? "e4c87478-7031-70fc-98b8-ad90fe21524c").split(",").map((x) => x.trim()).filter(Boolean)),
 
   /** Accounts exempt from rate limits (Cognito subs, comma separated in UNLIMITED_SUBS). */
   unlimitedSubs: new Set((env.UNLIMITED_SUBS ?? "e4c87478-7031-70fc-98b8-ad90fe21524c").split(",").map((x) => x.trim()).filter(Boolean)),
@@ -127,5 +144,8 @@ export const config = {
     mailapi: [30, 600],
     mailsend: [10, 150],
     mailconn: [10, 60],
+    billingverify: [10, 60], // checkout confirmations, per visitor
+    adminlogin: [5, 30], // admin sign-ins, per visitor and per email
+    admin: [30, 600], // admin dashboard reads
   } as Record<string, [number, number]>,
 };

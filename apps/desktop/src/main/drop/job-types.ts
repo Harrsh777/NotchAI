@@ -34,7 +34,7 @@ export interface AiRequest {
 }
 
 export interface AiClient {
-  /** "NotchAI (Amazon Bedrock)" or the BYOK provider's name, for consent prompts and usage. */
+  /** "NotchAI" or the BYOK provider's name, for consent prompts and usage. */
   readonly provider: string;
   complete(req: AiRequest, opts: { signal: AbortSignal; onDelta?(text: string): void }): Promise<{ text: string; usage: AiUsage }>;
 }

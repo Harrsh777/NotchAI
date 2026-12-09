@@ -58,7 +58,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const hrefFor = useCallback((a: Action): string | null => {
     if (a === "download") return SITE.downloadUrl || null;
     if (a === "signin") return "/login";
-    if (a === "docs") return SITE.docsUrl || null;
+    if (a === "docs") return SITE.docsUrl || "/docs";
     if (a === "contact") return SITE.contactEmail ? `mailto:${SITE.contactEmail}` : null;
     const key = a.split(":")[1] as SocialKey;
     return SITE.social[key] || null;

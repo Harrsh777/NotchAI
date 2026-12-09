@@ -46,11 +46,11 @@ try {
 
   if (args.has("--api")) {
     step("Deploy backend");
-    // Google keys live in .env.local (any letter case); pass them to the stack without printing them.
+    // Google and Razorpay keys live in .env.local (any letter case); pass them to the stack without printing them.
     const f = resolve(".env.local");
     if (existsSync(f)) {
       for (const line of readFileSync(f, "utf8").split(/\r?\n/)) {
-        const m = /^\s*(google_client_id|google_client_secret)\s*=\s*"?([^"\r\n]*)"?\s*$/i.exec(line);
+        const m = /^\s*(google_client_id|google_client_secret|razorpay_key_id|razorpay_key_secret|razorpay_webhook_secret|notch_sales_contact)\s*=\s*"?([^"\r\n]*)"?\s*$/i.exec(line);
         if (m && m[2]) env[m[1].toUpperCase()] = m[2];
       }
     }

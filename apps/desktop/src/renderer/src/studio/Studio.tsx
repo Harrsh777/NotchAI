@@ -37,6 +37,8 @@ import {
   TriangleAlert,
   XCircle,
 } from "lucide-react";
+import type { UpdateStatus } from "../../../shared/update";
+import { sanitizeTiles, TILE_CATALOG } from "../../../shared/tiles";
 import { OCR_LANGUAGES, TRANSLATE_LANGUAGES, type DropUsageSummary } from "../../../shared/drop";
 import type { AccountUser, Accent, ActivityEvent, AssistantMode, AuthState, Conversation, DisplayInfo, DockStyle, HealthInfo, Note, Script, Settings, StoreSnapshot, StudioSection, Theme, WakeState } from "../../../shared/types";
 import { applyTheme, useAuth, useCalendar, useStore } from "../lib/hooks";
@@ -49,6 +51,7 @@ import { BillingPage } from "./Billing";
 import { HelpPage } from "./Help";
 import type { PlanId } from "../../../shared/billing";
 import { SharePage } from "./Share";
+import { CloudPage } from "./Cloud";
 import { MailPage } from "./Mail";
 import { InboxPage } from "./Inbox";
 
@@ -108,6 +111,7 @@ export function Studio() {
         {nav("notes", "Notes", "yellow", <NotebookPen />, snap.notes.length)}
         {nav("history", "History", "purple", <History />, snap.conversations.length)}
         <div className="nav-label">Share &amp; send</div>
+        {nav("cloud", "Cloud", "blue", <Cloud />)}
         {nav("share", "Shared links", "teal", <Link2 />)}
         {nav("mail", "Email", "blue", <Mail />)}
         {nav("inbox", "Mailbox", "red", <Inbox />)}
@@ -117,6 +121,7 @@ export function Studio() {
         {nav("settings", "Settings", "gray", <Settings2 />)}
         {nav("help", "Help", "indigo", <LifeBuoy />)}
         <div className="sidebar-foot">
+          <UpdateBanner />
           <ServerBadge />
           <button className="user-foot" onClick={() => go("account")} title={auth.user.email}>
             <span className="avatar">{initials(auth.user.email)}</span>
@@ -132,6 +137,7 @@ export function Studio() {
         {section === "scripts" && <ScriptsPage snap={snap} startNew={!!nonce.new} onConsumed={() => setNonce({})} />}
         {section === "notes" && <NotesPage notes={snap.notes} />}
         {section === "history" && <HistoryPage conversations={snap.conversations} saving={snap.settings.saveHistory} />}
+        {section === "cloud" && <CloudPage />}
         {section === "share" && <SharePage />}
         {section === "mail" && <MailPage />}
         {section === "inbox" && <InboxPage />}
@@ -154,6 +160,83 @@ function NavItem({ icon, label, on, onClick, badge }: { icon: ReactNode; label: 
       <span>{label}</span>
       {!!badge && <span className="nav-badge">{badge}</span>}
     </button>
+  );
+}
+
+function useUpdate() {
+  const [u, setU] = useState<UpdateStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    void window.notch.update.status().then((s) => live && setU(s));
+    const off = window.notch.update.onChange(setU);
+    return () => {
+      live = false;
+      off();
+    };
+  }, []);
+  return u;
+}
+
+/** Sidebar notice: appears once a new version has been downloaded. */
+function UpdateBanner() {
+  const u = useUpdate();
+  if (!u || (u.state !== "ready" && u.state !== "downloading")) return null;
+  return (
+    <div className="update-banner">
+      {u.state === "ready" ? (
+        <>
+          <span>
+            <b>NotchAI {u.version}</b> is ready
+          </span>
+          <button className="btn sm primary" onClick={() => void window.notch.update.install()}>
+            Restart to update
+          </button>
+        </>
+      ) : (
+        <span>Downloading {u.version}… {u.percent ?? 0}%</span>
+      )}
+    </div>
+  );
+}
+
+function UpdateRow() {
+  const u = useUpdate();
+  const [checking, setChecking] = useState(false);
+  if (!u) return null;
+  const check = async () => {
+    setChecking(true);
+    await window.notch.update.check();
+    setChecking(false);
+  };
+  const text =
+    u.state === "unsupported"
+      ? "Updates work in the installed app, not in development."
+      : u.state === "checking" || checking
+        ? "Checking for updates…"
+        : u.state === "downloading"
+          ? `Downloading ${u.version}… ${u.percent ?? 0}%`
+          : u.state === "ready"
+            ? `Version ${u.version} is ready to install.`
+            : u.state === "error"
+              ? (u.error ?? "Couldn't check for updates.")
+              : u.state === "uptodate"
+                ? "You're on the latest version."
+                : "NotchAI checks for updates automatically.";
+  return (
+    <Row label={`Version ${u.current}`} hint="New versions download in the background and install when you restart. Your settings and data are kept.">
+      <div className="row">
+        <span className={`status ${u.state === "error" ? "bad" : u.state === "ready" || u.state === "uptodate" ? "ok" : ""}`}>{text}</span>
+        {u.state === "ready" ? (
+          <button className="btn sm primary" onClick={() => void window.notch.update.install()}>
+            Restart to update
+          </button>
+        ) : (
+          <button className="btn sm" onClick={() => void check()} disabled={checking || u.state === "unsupported" || u.state === "checking" || u.state === "downloading"}>
+            Check for updates
+          </button>
+        )}
+      </div>
+    </Row>
   );
 }
 
@@ -632,8 +715,15 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
               </button>
             </div>
           </Row>
-          <Row label="Open on hover" hint="Expand the notch when the pointer rests on it.">
-            <Toggle on={s.hoverToExpand} onChange={(v) => update({ hoverToExpand: v })} />
+          <Row label="Open the notch" hint={s.hoverToExpand ? "The notch expands as soon as the pointer rests on it." : "The notch opens only when you click it."}>
+            <div className="segmented">
+              <button className={!s.hoverToExpand ? "on" : ""} onClick={() => update({ hoverToExpand: false })}>
+                On click
+              </button>
+              <button className={s.hoverToExpand ? "on" : ""} onClick={() => update({ hoverToExpand: true })}>
+                On hover
+              </button>
+            </div>
           </Row>
         </Card>
       )}
@@ -695,6 +785,12 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
               <span className="value">{Math.round(s.opacity * 100)}%</span>
             </div>
           </Row>
+        </Card>
+      )}
+
+      {tab === "notch" && (
+        <Card id="tiles" icon={<LayoutDashboard />} tone="purple" title="Home tiles">
+          <TilesSettings s={s} />
         </Card>
       )}
 
@@ -895,11 +991,20 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
       )}
 
       {tab === "general" && (
+        <Card icon={<RefreshCw />} tone="green" title="Updates">
+          <UpdateRow />
+        </Card>
+      )}
+
+      {tab === "general" && (
         <Card icon={<Settings2 />} tone="gray" title="General">
           <Row label="Launch at login" hint="Start NotchAI quietly in the tray when you sign in to Windows.">
             <Toggle on={s.launchAtLogin} onChange={(v) => update({ launchAtLogin: v })} />
           </Row>
           <Row label="Morning hello" hint="The first time you open your laptop each morning, the notch greets you with a friendly hello.">
+            <button className="btn sm" onClick={() => void window.notch.tool.invoke("hello:preview")}>
+              Preview
+            </button>
             <Toggle on={s.morningHello} onChange={(v) => update({ morningHello: v })} />
           </Row>
         </Card>
@@ -909,6 +1014,40 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
 }
 
 // ======================= Notch layout =======================
+
+function TilesSettings({ s }: { s: Settings }) {
+  const update = window.notch.store.updateSettings;
+  const { order, hidden } = sanitizeTiles(s.tiles);
+  const known = new Set(TILE_CATALOG.map((t) => t.key));
+  const rows = [...TILE_CATALOG, ...hidden.filter((k) => !known.has(k)).map((k) => ({ key: k, name: "Custom tile" }))];
+  const set = (key: string, on: boolean) => {
+    const nextHidden = on ? hidden.filter((k) => k !== key) : [...hidden.filter((k) => k !== key), key];
+    // A tile switched back on lands at the end of the board.
+    const visible = order.filter((k) => !nextHidden.includes(k) && k !== key);
+    if (on) visible.push(key);
+    update({ tiles: { order: [...visible, ...nextHidden], hidden: nextHidden } });
+  };
+  return (
+    <>
+      <div className="setting-row stacked">
+        <div className="setting-label">
+          <span>Choose what the open notch shows</span>
+          <small>In the open notch press the pencil to drag tiles into a new order or remove them with ×. Removed tiles can be switched back on here.</small>
+        </div>
+      </div>
+      {rows.map((t) => (
+        <Row key={t.key} label={t.name}>
+          <Toggle on={!hidden.includes(t.key)} onChange={(v) => set(t.key, v)} />
+        </Row>
+      ))}
+      <Row label="Reset" hint="Back to the original arrangement with every tile shown.">
+        <button className="btn sm" disabled={!order.length && !hidden.length} onClick={() => update({ tiles: { order: [], hidden: [] } })}>
+          Reset tiles
+        </button>
+      </Row>
+    </>
+  );
+}
 
 function LayoutSettings({ s }: { s: Settings }) {
   const update = window.notch.store.updateSettings;

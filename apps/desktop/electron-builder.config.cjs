@@ -73,6 +73,11 @@ module.exports = {
     { from: "resources/input-helper.ps1", to: "input-helper.ps1" },
   ],
   npmRebuild: false,
+  // Auto-update feed: the installer and latest.yml are uploaded to <site>/downloads/ (infra/upload-installer.mjs).
+  // The app reads the same URL at runtime (apps/desktop/src/main/updater.ts).
+  publish: [{ provider: "generic", url: `${(env.NOTCH_SITE_URL ?? "https://dn996arv8tsx3.cloudfront.net").replace(/\/+$/, "")}/downloads/` }],
+  // No spaces, so the file name in latest.yml is the same as the file name in the bucket.
+  artifactName: "NotchAI-Setup-${version}.${ext}",
   win: {
     icon: "resources/icon.ico",
     target: [{ target: "nsis", arch: ["x64"] }],

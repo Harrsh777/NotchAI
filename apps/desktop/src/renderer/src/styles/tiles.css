@@ -481,3 +481,17 @@
 .nx .hello-sub span{font-size:12px;color:var(--text-3)}
 @keyframes nx-hello-up{to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.nx .hello-word{animation:none;stroke-dashoffset:0;fill-opacity:1}.nx .hello-sub{animation:none;opacity:1;transform:none}}
+
+/* edit mode: wobble, remove badge, drag ghost */
+.nx .pages.editing .tile{touch-action:none;cursor:grab}
+.nx .tile.wiggle:not(.ghost){animation:tilewig .32s ease-in-out infinite alternate}
+.nx .tile.wiggle:nth-child(even){animation-delay:-.16s}
+@keyframes tilewig{from{rotate:-.7deg}to{rotate:.7deg}}
+.nx .tile.dragging{opacity:.3;animation:none}
+.nx .tile.drop-on{box-shadow:inset 0 0 0 2px var(--accent)}
+.nx .tile-x{position:absolute;top:5px;left:5px;z-index:5;width:18px;height:18px;border-radius:50%;border:0;padding:0;display:grid;place-items:center;background:rgba(20,20,24,.92);color:var(--text);cursor:pointer;box-shadow:0 0 0 1px var(--line)}
+.nx .tile-x:hover{background:var(--danger);color:#fff}
+.nx .edit-note{display:inline-flex;gap:4px;align-items:center}
+.nx .linkbtn{background:none;border:0;padding:0;color:var(--accent);cursor:pointer;font:inherit;text-decoration:underline}
+.tile-ghost{position:fixed;z-index:99999;pointer-events:none;transform:translate(-50%,-50%);padding:6px 12px;border-radius:12px;background:rgba(40,40,46,.96);color:#fff;font:600 12px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.45);white-space:nowrap}
+.nx .pages.editing .tile>*:not(.tile-x){pointer-events:none}

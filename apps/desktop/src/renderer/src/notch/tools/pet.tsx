@@ -148,7 +148,7 @@ function View() {
           <div className="pi-stats">
             Focus done {pet.focus}× · Live reads {pet.lives}× · Pats {pet.clicks}×
           </div>
-          <div className="pi-lbl">Sits on the home screen</div>
+          <div className="pi-lbl">Sits in the notch</div>
           <Seg value={side} onChange={(v) => setSide(v as PetSide)} options={[{ v: "left", label: "Left" }, { v: "right", label: "Right" }, { v: "off", label: "Hidden" }]} />
           <div className="pi-lbl">Pets</div>
           <div className="pet-grid">
@@ -260,6 +260,40 @@ export function HomePet({ side, onOpen }: { side: "left" | "right"; onOpen: () =
       <PetArt kind={pet.kind} acc={pet.acc} />
       <span className={`hp-bubble${msg ? " on" : ""}`}>{msg}</span>
     </button>
+  );
+}
+
+/** The pet in the collapsed notch: a tiny one beside the camera. Clicking it opens the notch like the rest of the pill. */
+export function IdlePet() {
+  const [pet] = useLocal<Pet>(KEY, DEF_PET);
+  const wrap = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const onMove = (e: MouseEvent) => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const s = wrap.current?.querySelector<SVGElement>("svg.pet");
+        if (!s) return;
+        const r = s.getBoundingClientRect();
+        const dx = e.clientX - (r.left + r.width / 2);
+        const dy = e.clientY - (r.top + r.height * 0.55);
+        const d = Math.hypot(dx, dy) || 1;
+        const k = Math.min(1, d / 220) * 2.6;
+        s.style.setProperty("--px", ((dx / d) * k).toFixed(2) + "px");
+        s.style.setProperty("--py", ((dy / d) * k).toFixed(2) + "px");
+      });
+    };
+    window.addEventListener("mousemove", onMove);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, []);
+  return (
+    <span ref={wrap} className="nx idle-pet" title={`${pet.name} · level ${pet.level}`}>
+      <PetArt kind={pet.kind} acc={pet.acc} />
+    </span>
   );
 }
 

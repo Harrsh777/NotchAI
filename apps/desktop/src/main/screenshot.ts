@@ -1,6 +1,6 @@
 import { desktopCapturer, screen } from "electron";
 
-// Claude/Bedrock downscale anything larger anyway; this keeps a screenshot to a few hundred KB.
+// Claude downscales anything larger anyway; this keeps a screenshot to a few hundred KB.
 const MAX_EDGE = 1568;
 
 /** JPEG data URL of the display under the cursor. The notch excludes itself when "hide from capture" is on. */

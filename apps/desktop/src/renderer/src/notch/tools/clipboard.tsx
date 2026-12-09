@@ -9,6 +9,7 @@ interface ClipItem {
   t: string;
   len: number;
   at: number;
+  image?: { thumb: string; w: number; h: number; bytes: number };
 }
 interface ClipState {
   paused: boolean;
@@ -50,7 +51,7 @@ function ClipFace() {
         <div className="clip-list">
           {items.slice(0, 4).map((c) => (
             <div className="clip-i" key={c.id}>
-              {c.t.slice(0, 120)}
+              {c.image ? <img className="clip-th" src={c.image.thumb} alt="Copied image" /> : c.t.slice(0, 120)}
             </div>
           ))}
         </div>
@@ -84,9 +85,13 @@ function ClipView() {
           {items.map((c) => (
             <div className="li clickable" key={c.id} title="Click to copy" onClick={() => void copy(c)}>
               <div className="li-main">
-                <div className="clamp2">{c.t.slice(0, 400)}</div>
+                {c.image ? (
+                  <img className="clip-th" src={c.image.thumb} alt="Copied image" />
+                ) : (
+                  <div className="clamp2">{c.t.slice(0, 400)}</div>
+                )}
                 <span className="li-sub">
-                  {ago(c.at)} · {c.len.toLocaleString()} characters
+                  {ago(c.at)} · {c.image ? `Image ${c.image.w}×${c.image.h}` : `${c.len.toLocaleString()} characters`}
                 </span>
               </div>
               <button
@@ -118,7 +123,7 @@ function ClipView() {
           </EmptyState>
         </div>
       )}
-      <p className="note">Text only, your 50 latest copies. Kept on this PC and never sent anywhere; obvious passwords and keys are skipped.</p>
+      <p className="note">Text and images, your 50 latest copies. Kept on this PC and never sent anywhere; obvious passwords and keys are skipped.</p>
     </div>
   );
 }

@@ -96,7 +96,7 @@ export function ProviderSettings({ settings }: { settings: Settings }) {
 
       {selected === "notchai" ? (
         <p className="provider-note">
-          Luma uses NotchAI's built-in models on Amazon Bedrock through your NotchAI server. No key needed.
+          Luma uses NotchAI's built-in models through your NotchAI server. No key needed.
         </p>
       ) : (
         <div className="provider-form">

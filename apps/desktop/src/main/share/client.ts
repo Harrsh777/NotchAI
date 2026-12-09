@@ -155,6 +155,11 @@ export class ShareClient {
     return { ...r.share, url: r.url };
   }
 
+  /** A short-lived URL to save the stored file back to this PC. */
+  async downloadInfo(id: string): Promise<{ url: string; name: string; size: number }> {
+    return this.call(`/v1/share/${encodeURIComponent(id)}/download`);
+  }
+
   /** Shows the shared content: images and text in the app, everything else in the browser. */
   async preview(id: string): Promise<SharePreview> {
     const r = await this.call<{ kind: string | null; url?: string | null; text?: string }>(`/v1/share/${encodeURIComponent(id)}/preview`);

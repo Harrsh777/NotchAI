@@ -32,3 +32,14 @@
 .nx .list::-webkit-scrollbar-button,.nx .c-tape::-webkit-scrollbar-button{display:none}
 .nx .c-expr{display:flex;justify-content:flex-end;direction:ltr;text-overflow:clip}
 .nx .c-expr span{white-space:pre;flex:none}
+
+.clip-th {
+  display: block;
+  max-height: 64px;
+  max-width: 100%;
+  border-radius: 6px;
+  object-fit: contain;
+}
+.clip-i .clip-th {
+  max-height: 28px;
+}
