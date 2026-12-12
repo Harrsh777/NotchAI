@@ -9,6 +9,7 @@ import * as auth from "./auth.js";
 import * as sync from "./sync.js";
 import * as billing from "./billing.js";
 import * as share from "./share.js";
+import * as vault from "./vault.js";
 import * as mail from "./mail.js";
 import * as admin from "./admin.js";
 import { handlePublic } from "./sharepub.js";
@@ -194,6 +195,7 @@ export async function handle(req: Request, sink: Sink) {
     if (method === "DELETE" && path === "/v1/account") return await sync.deleteAccount(req, sink, who.sub, token);
     if (await admin.route(req, sink, who.sub)) return;
     if (await share.route(req, sink, who.sub)) return;
+    if (await vault.route(req, sink, who.sub)) return;
     if (await mail.route(req, sink, who.sub)) return;
     json(sink, 404, { error: "Not found" });
   } catch (err) {

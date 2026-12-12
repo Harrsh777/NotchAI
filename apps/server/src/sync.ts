@@ -8,6 +8,7 @@ import { checkLimits } from "./security.js";
 import { me, verifyPassword } from "./auth.js";
 import { deleteAllForUser as deleteShares } from "./share.js";
 import { deleteAllForUser as deleteMail } from "./mail.js";
+import { deleteVaultForUser as deleteVault } from "./vault.js";
 
 /**
  * Per-user cloud data. Every item lives under the partition key `U#<cognito sub>`, and the sub always comes
@@ -160,6 +161,7 @@ export async function deleteAccount(req: Request, sink: Sink, sub: string, acces
   await wipeUserData(sub);
   // Shared files and connected mailboxes go with the account: stored objects, link tokens and OAuth grants.
   await deleteShares(sub).catch((e) => console.error(JSON.stringify({ route: "account-delete", part: "share", error: e?.name })));
+  await deleteVault(sub).catch((e) => console.error(JSON.stringify({ route: "account-delete", part: "vault", error: e?.name })));
   await deleteMail(sub).catch((e) => console.error(JSON.stringify({ route: "account-delete", part: "mail", error: e?.name })));
   await doc.send(new DeleteCommand({ TableName: requireTable(), Key: { pk: pk(sub), sk: "PROFILE" } }));
   await doc.send(new DeleteCommand({ TableName: requireTable(), Key: { pk: pk(sub), sk: "META" } }));

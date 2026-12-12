@@ -28,6 +28,10 @@ import {
   Palette,
   Play,
   Plus,
+  ChevronUp,
+  ChevronDown,
+  GripVertical,
+  X,
   ScrollText,
   Search,
   Settings2,
@@ -41,6 +45,7 @@ import type { UpdateStatus } from "../../../shared/update";
 import { sanitizeTiles, TILE_CATALOG } from "../../../shared/tiles";
 import { OCR_LANGUAGES, TRANSLATE_LANGUAGES, type DropUsageSummary } from "../../../shared/drop";
 import type { AccountUser, Accent, ActivityEvent, AssistantMode, AuthState, Conversation, DisplayInfo, DockStyle, HealthInfo, Note, Script, Settings, StoreSnapshot, StudioSection, Theme, WakeState } from "../../../shared/types";
+import { notchLook, SCALE_MAX, SCALE_MIN, type EdgeLight, type NotchShape } from "../../../shared/types";
 import { applyTheme, useAuth, useCalendar, useStore } from "../lib/hooks";
 import { Onboarding } from "./Onboarding";
 import { Markdown } from "../lib/markdown";
@@ -55,6 +60,8 @@ import { CloudPage } from "./Cloud";
 import { MailPage } from "./Mail";
 import { InboxPage } from "./Inbox";
 import { PulseCard } from "./PulseSettings";
+import { SignalsCard } from "./SignalsSettings";
+import { moveOnto, moveToPage, nudge, pagesOf, toLayout, visibleKeys } from "../../../shared/tileorder";
 
 export function Studio() {
   const snap = useStore();
@@ -88,6 +95,9 @@ export function Studio() {
       .then((b) => setPlan(b.plan))
       .catch(() => {});
   }, [signedIn]);
+
+  // The plan changes in the background (right after checkout, or when a paid period ends): keep the sidebar current.
+  useEffect(() => window.notch.tool.on("signals:plan", (p: { plan: PlanId }) => setPlan(p.plan)), []);
 
   if (!snap || !auth) return null;
   // Everything lives behind an account: signed-out users get the walkthrough and then sign-in.
@@ -693,6 +703,7 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
         </div>
       )}
 
+      {tab === "notch" && <SignalsCard s={s} />}
       {tab === "notch" && <PulseCard s={s} />}
 
       {tab === "notch" && (
@@ -735,6 +746,21 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
         <Card icon={<Shield />} tone="blue" title="Privacy">
           <Row label="Hide from screen share & recordings" hint="Teams, Zoom, Meet, OBS and screenshots won't see the notch. Only you will.">
             <Toggle on={s.hideFromCapture} onChange={(v) => update({ hideFromCapture: v })} />
+          </Row>
+          <Row label="Meeting detection" hint="Notices when a Google Meet, Teams or Zoom call is going on and shows it in the notch. It only reads the titles of open call windows and which apps are using the microphone. Off by default.">
+            <Toggle
+              on={s.meetingDetect}
+              onChange={(v) => {
+                update({ meetingDetect: v });
+                window.setTimeout(() => void window.notch.tool.invoke("meetwatch:poke"), 300);
+              }}
+            />
+          </Row>
+          <Row
+            label="Take notes automatically"
+            hint={s.meetingDetect ? "When a call starts, the notch hears the PC's sound and keeps a live transcript. When the call ends it writes notes and saves them to Notes. The sound is sent to NotchAI's speech service only during the call." : "Turn on Meeting detection first."}
+          >
+            <Toggle on={s.meetingDetect && s.meetingAutoNotes} onChange={(v) => s.meetingDetect && update({ meetingAutoNotes: v })} />
           </Row>
           <Row
             label="Microphone"
@@ -794,6 +820,12 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
       {tab === "notch" && (
         <Card id="tiles" icon={<LayoutDashboard />} tone="purple" title="Home tiles">
           <TilesSettings s={s} />
+        </Card>
+      )}
+
+      {tab === "notch" && (
+        <Card id="look" icon={<Sparkles />} tone="purple" title="Notch look">
+          <NotchLookSettings s={s} />
         </Card>
       )}
 
@@ -1021,32 +1053,176 @@ function SettingsPage({ settings: s, welcome, focus }: { settings: Settings; wel
 function TilesSettings({ s }: { s: Settings }) {
   const update = window.notch.store.updateSettings;
   const { order, hidden } = sanitizeTiles(s.tiles);
-  const known = new Set(TILE_CATALOG.map((t) => t.key));
-  const rows = [...TILE_CATALOG, ...hidden.filter((k) => !known.has(k)).map((k) => ({ key: k, name: "Custom tile" }))];
-  const set = (key: string, on: boolean) => {
-    const nextHidden = on ? hidden.filter((k) => k !== key) : [...hidden.filter((k) => k !== key), key];
-    // A tile switched back on lands at the end of the board.
-    const visible = order.filter((k) => !nextHidden.includes(k) && k !== key);
-    if (on) visible.push(key);
-    update({ tiles: { order: [...visible, ...nextHidden], hidden: nextHidden } });
+  const names = new Map(TILE_CATALOG.map((t) => [t.key, t.name]));
+  // Tiles the user built are not in the catalogue; they are kept (as "Custom tile") so saving never drops them.
+  const all = [...new Set([...TILE_CATALOG.map((t) => t.key), ...order, ...hidden])];
+  const visible = visibleKeys(all, s.tiles);
+  const removed = hidden.filter((k) => all.includes(k));
+  const pages = pagesOf(visible);
+  const nameOf = (k: string) => names.get(k) ?? "Custom tile";
+  const [drag, setDrag] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+
+  const save = (next: string[], nextHidden: string[] = hidden) => update({ tiles: toLayout(next, nextHidden) });
+  const remove = (k: string) => save(visible.filter((x) => x !== k), [...hidden.filter((x) => x !== k), k]);
+  // A tile switched back on lands at the end of the board.
+  const restore = (k: string) => save([...visible, k], hidden.filter((x) => x !== k));
+  const drop = (target: string) => {
+    if (drag && drag !== target) save(moveOnto(visible, drag, target));
+    setDrag(null);
+    setOver(null);
   };
+
   return (
     <>
       <div className="setting-row stacked">
         <div className="setting-label">
-          <span>Choose what the open notch shows</span>
-          <small>In the open notch press the pencil to drag tiles into a new order or remove them with ×. Removed tiles can be switched back on here.</small>
+          <span>Arrange the open notch</span>
+          <small>
+            Drag a tile by its handle, use the arrows, or pick a page. Page 1 is the first thing you see. You can also press the pencil in the open notch and drag tiles there.
+          </small>
         </div>
       </div>
-      {rows.map((t) => (
-        <Row key={t.key} label={t.name}>
-          <Toggle on={!hidden.includes(t.key)} onChange={(v) => set(t.key, v)} />
-        </Row>
+      {pages.map((keys, pi) => (
+        <div key={pi} className="tile-page">
+          <div
+            className={`tile-page-head${over === `page:${pi}` ? " over" : ""}`}
+            onDragOver={(e) => drag && (e.preventDefault(), setOver(`page:${pi}`))}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (drag) save(moveToPage(visible, drag, pi));
+              setDrag(null);
+              setOver(null);
+            }}
+          >
+            Page {pi + 1}
+            <small>{pi === 0 ? "Shown first" : ""}</small>
+          </div>
+          {keys.map((k) => {
+            const i = visible.indexOf(k);
+            return (
+              <div
+                key={k}
+                className={`tile-row${drag === k ? " dragging" : ""}${over === k ? " over" : ""}`}
+                draggable
+                onDragStart={(e) => {
+                  setDrag(k);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", k);
+                }}
+                onDragEnd={() => (setDrag(null), setOver(null))}
+                onDragOver={(e) => drag && (e.preventDefault(), setOver(k))}
+                onDrop={(e) => (e.preventDefault(), drop(k))}
+              >
+                <GripVertical size={16} className="tile-grip" aria-hidden />
+                <span className="tile-name">{nameOf(k)}</span>
+                <select className="tile-page-sel" aria-label={`Page for ${nameOf(k)}`} value={pi} onChange={(e) => save(moveToPage(visible, k, Number(e.target.value)))}>
+                  {pages.map((_, n) => (
+                    <option key={n} value={n}>
+                      Page {n + 1}
+                    </option>
+                  ))}
+                  {pages[pages.length - 1].length > 1 || pages[pages.length - 1][0] !== k ? <option value={pages.length}>New page</option> : null}
+                </select>
+                <button className="btn sm" title="Move up" aria-label={`Move ${nameOf(k)} up`} disabled={i === 0} onClick={() => save(nudge(visible, k, -1))}>
+                  <ChevronUp size={14} />
+                </button>
+                <button className="btn sm" title="Move down" aria-label={`Move ${nameOf(k)} down`} disabled={i === visible.length - 1} onClick={() => save(nudge(visible, k, 1))}>
+                  <ChevronDown size={14} />
+                </button>
+                <button className="btn sm ghost" title="Remove from the notch" aria-label={`Remove ${nameOf(k)}`} onClick={() => remove(k)}>
+                  <X size={14} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
       ))}
+      {removed.length > 0 && (
+        <div className="tile-page">
+          <div className="tile-page-head">
+            Removed<small>Not shown in the notch</small>
+          </div>
+          {removed.map((k) => (
+            <div key={k} className="tile-row removed">
+              <span className="tile-name">{nameOf(k)}</span>
+              <button className="btn sm" onClick={() => restore(k)}>
+                <Plus size={13} /> Add back
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <Row label="Reset" hint="Back to the original arrangement with every tile shown.">
         <button className="btn sm" disabled={!order.length && !hidden.length} onClick={() => update({ tiles: { order: [], hidden: [] } })}>
           Reset tiles
         </button>
+      </Row>
+    </>
+  );
+}
+
+const SHAPE_CARDS: { id: NotchShape; name: string; hint: string }[] = [
+  { id: "notch", name: "Notch", hint: "Grows out of the screen edge" },
+  { id: "island", name: "Island", hint: "A pill floating just below the edge" },
+  { id: "line", name: "Line", hint: "A slim bar until you open it" },
+];
+const EDGE_CARDS: { id: EdgeLight; name: string; hint: string }[] = [
+  { id: "off", name: "Off", hint: "No light" },
+  { id: "soft", name: "Soft glow", hint: "A calm light around the edge" },
+  { id: "breathe", name: "Breathe", hint: "The glow swells and fades" },
+  { id: "comet", name: "Comet", hint: "One light travels along the outline" },
+];
+
+/** A tiny drawing of the notch for the shape cards. */
+function ShapePreview({ shape }: { shape: NotchShape }) {
+  const base = { background: "#000", border: "1px solid rgba(255,255,255,.14)", margin: "0 auto" } as const;
+  const box =
+    shape === "notch" ? { ...base, width: 54, height: 16, borderTop: "none", borderRadius: "0 0 10px 10px" } : shape === "island" ? { ...base, width: 54, height: 14, borderRadius: 8, marginTop: 5 } : { ...base, width: 54, height: 4, borderTop: "none", borderRadius: "0 0 3px 3px" };
+  return (
+    <div style={{ height: 28, borderTop: "1px solid rgba(255,255,255,.2)" }}>
+      <div style={box} />
+    </div>
+  );
+}
+
+function NotchLookSettings({ s }: { s: Settings }) {
+  const update = window.notch.store.updateSettings;
+  const look = notchLook(s.layout);
+  const card = (on: boolean) => ({ textAlign: "left" as const, padding: 10, borderRadius: 12, border: `1px solid ${on ? "var(--accent)" : "rgba(255,255,255,.12)"}`, background: on ? "rgba(255,255,255,.07)" : "rgba(255,255,255,.03)", color: "inherit", cursor: "pointer" });
+  return (
+    <>
+      <Row label="Shape" hint="How the notch sits on screen. Island floats below the edge; Line shrinks to a thin bar when closed.">
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, width: "100%" }}>
+          {SHAPE_CARDS.map((c) => (
+            <button key={c.id} type="button" style={card(look.shape === c.id)} aria-pressed={look.shape === c.id} onClick={() => update({ layout: { shape: c.id } })}>
+              <ShapePreview shape={c.id} />
+              <b style={{ display: "block", marginTop: 6 }}>{c.name}</b>
+              <small style={{ opacity: 0.65 }}>{c.hint}</small>
+            </button>
+          ))}
+        </div>
+      </Row>
+      <Row label="Edge light" hint="A soft light along the notch's outline, in your accent colour.">
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, width: "100%" }}>
+          {EDGE_CARDS.map((c) => (
+            <button key={c.id} type="button" style={card(look.edge === c.id)} aria-pressed={look.edge === c.id} onClick={() => update({ layout: { edge: c.id } })}>
+              <b style={{ display: "block" }}>{c.name}</b>
+              <small style={{ opacity: 0.65 }}>{c.hint}</small>
+            </button>
+          ))}
+        </div>
+      </Row>
+      <Row label="Size" hint="Scales the whole notch, open and closed.">
+        <div className="row">
+          <input type="range" min={SCALE_MIN} max={SCALE_MAX} step={0.05} value={look.scale} onChange={(e) => update({ layout: { scale: Number(e.target.value) } })} />
+          <span className="value">{Math.round(look.scale * 100)}%</span>
+          {look.scale !== 1 && (
+            <button className="btn sm" onClick={() => update({ layout: { scale: 1 } })}>
+              Reset
+            </button>
+          )}
+        </div>
       </Row>
     </>
   );
@@ -1313,7 +1489,7 @@ function HistoryPage({ conversations, saving }: { conversations: Conversation[];
             <History />
           </Tile>
           <h2>{query ? "No matching conversations" : "No conversations yet"}</h2>
-          <p>Ask Luma something with Ctrl + Alt + A. It'll show up here.</p>
+          <p>Ask Luma something with Alt + A. It'll show up here.</p>
         </div>
       )}
     </div>

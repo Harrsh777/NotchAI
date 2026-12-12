@@ -33,6 +33,7 @@ import { captureActiveScreen } from "./screenshot";
 import { cancelSubscription, getBilling, openExternal, subscribe as subscribeBilling } from "./billing";
 import { initDrop, registerDropIpc } from "./drop";
 import { registerToolIpc, toolShortcuts } from "./tools";
+import { watchPlanFast } from "./tools/signals";
 import { recorderShutdown } from "./tools/recorder";
 import { dockConfigChanged, dockRecover, dockShutdown, setDockEnabled } from "./tools/dock";
 import { registerShareMailIpc } from "./share/ipc";
@@ -91,7 +92,7 @@ const SHORTCUTS: { accelerator: string; label: string; run: () => void }[] = [
   { accelerator: "Control+Alt+Space", label: "Pause / resume teleprompter", run: () => sendNotchCommand({ type: "prompter-playpause" }) },
   { accelerator: "Control+Alt+Up", label: "Teleprompter faster", run: () => sendNotchCommand({ type: "prompter-speed", delta: 10 }) },
   { accelerator: "Control+Alt+Down", label: "Teleprompter slower", run: () => sendNotchCommand({ type: "prompter-speed", delta: -10 }) },
-  { accelerator: "Control+Alt+A", label: "Ask AI (voice)", run: () => sendNotchCommand({ type: "ask" }) },
+  { accelerator: "Alt+A", label: "Ask AI (voice)", run: () => sendNotchCommand({ type: "ask" }) },
   { accelerator: "Control+Alt+J", label: "Quick note (dictate)", run: () => sendNotchCommand({ type: "note" }) },
   { accelerator: "Control+Alt+F", label: "Search files, folders and tools", run: () => sendNotchCommand({ type: "open-tool", tool: "search" }) },
   ...toolShortcuts,
@@ -135,7 +136,7 @@ function buildTrayMenu() {
       { type: "separator" },
       { label: "Open notch", accelerator: "Control+Alt+N", click: () => sendNotchCommand({ type: "toggle-home" }) },
       { label: "Start teleprompter", accelerator: "Control+Alt+P", click: () => sendNotchCommand({ type: "prompter-start" }) },
-      { label: "Ask AI", accelerator: "Control+Alt+A", click: () => sendNotchCommand({ type: "ask" }) },
+      { label: "Ask AI", accelerator: "Alt+A", click: () => sendNotchCommand({ type: "ask" }) },
       { label: "Quick note", accelerator: "Control+Alt+J", click: () => sendNotchCommand({ type: "note" }) },
       { type: "separator" },
       { label: "Scripts…", click: () => openStudio("scripts") },
@@ -339,7 +340,11 @@ function registerIpc() {
   });
 
   handle("billing:status", () => getBilling());
-  handle("billing:subscribe", (_e, interval: unknown) => subscribeBilling(interval === "yearly" ? "yearly" : "monthly"));
+  handle("billing:subscribe", async (_e, interval: unknown) => {
+    const r = await subscribeBilling(interval === "yearly" ? "yearly" : "monthly");
+    if (r.ok) watchPlanFast(); // the notch notices the upgrade a few seconds after payment
+    return r;
+  });
   handle("billing:cancel", () => cancelSubscription());
   handle("system:open-external", (_e, url: string) => openExternal(str(url, 2000)));
 
@@ -369,6 +374,9 @@ app.whenReady().then(async () => {
   // Microphone (voice) and camera (mirror) only for our own pages; everything else is denied.
   const allowed = new Set(["media", "clipboard-sanitized-write", "notifications"]);
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
+    // Capturing the PC's sound (Meeting) and the Liquid Glass backdrop go through "display-capture": only the notch
+    // window may ask, and setDisplayMediaRequestHandler below still decides what is actually shared.
+    if (permission === "display-capture") return cb(!!getNotch() && wc === getNotch()!.webContents);
     cb(allowed.has(permission) && allWindows().some((w) => w.webContents === wc));
   });
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
@@ -379,6 +387,14 @@ app.whenReady().then(async () => {
     async (request, callback) => {
       const notchWin = getNotch();
       const settings = store().getSettings();
+      // Meeting copilot: the sound the PC is playing (a call, even through headphones), only for the notch window and
+      // only when it asks for audio. getDisplayMedia insists on a video source; the renderer drops that track at once.
+      if (notchWin && request.frame === notchWin.webContents.mainFrame && request.audioRequested) {
+        const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } });
+        const source = sources.find((s) => s.display_id === String(targetDisplay().id)) ?? sources[0];
+        callback(source ? { video: source, audio: "loopback" } : {});
+        return;
+      }
       if (!notchWin || request.frame !== notchWin.webContents.mainFrame || settings.theme !== "liquid" || !settings.hideFromCapture) {
         callback({});
         return;

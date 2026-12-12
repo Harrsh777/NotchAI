@@ -1,10 +1,10 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AlarmClock, Check, Mic, TriangleAlert } from "lucide-react";
+import { AlarmClock, Check, Mic, Sun, TriangleAlert, Volume1, Volume2, VolumeX } from "lucide-react";
 import type { ActionResult, NotchCommand, Script } from "../../../shared/types";
 import { IdlePet, usePetSide, type PetSide } from "./tools/pet";
 import { applyTheme, uid, useAuth, useMedia, useNow, useStore } from "../lib/hooks";
-import type { LayoutSettings } from "../../../shared/types";
+import { notchLook, type LayoutSettings } from "../../../shared/types";
 import { describeDuration, formatTimer, parseIntent, type Intent } from "../lib/intents";
 import { Ctx, emit, type AlertInfo, type Flash, type IntentContext, type NotchCtx, type OpenOptions, type PendingDrop, type Timer, type View } from "./context";
 import { Hello } from "./Hello";
@@ -21,11 +21,16 @@ import { Mirror } from "./Mirror";
 import { AuthPrompt } from "./AuthPrompt";
 import { PeekPane } from "./Peek";
 import type { Peek } from "../../../shared/pulse";
+import type { HudEvent } from "../../../shared/signals";
+import { onHud, onSignalToast, startSignals, type SignalToast } from "../lib/signals";
+import { onMeetingDetected } from "../lib/meeting";
 import { LiquidGlass } from "./LiquidGlass";
 
 // A touch under-damped so the notch overshoots a hair and settles, like a drop of liquid.
 const SPRING = { type: "spring", stiffness: 380, damping: 30, mass: 0.85 } as const;
 const IDLE_H = 32;
+const LINE_H = 6;
+const ISLAND_GAP = 8;
 /** Room the pet takes on one side of the collapsed notch (mirrored on the other side to keep the camera centred). */
 const PET_PAD = 26;
 /** Size of the concave corner pieces beside the notch (px), collapsed and open. */
@@ -56,6 +61,8 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
   const pendingAlert = useRef<AlertInfo | null>(null);
   const [peek, setPeek] = useState<Exclude<Peek, { kind: "break" }> | null>(null);
   const pendingPeek = useRef<Peek | null>(null);
+  const [hud, setHud] = useState<HudEvent | null>(null);
+  const hudTimer = useRef<number | undefined>(undefined);
   const badges = useLiveBadges();
   useAllTools(); // re-render when the user adds a tile
   const [contentH, setContentH] = useState(IDLE_H);
@@ -88,7 +95,7 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
     pinnedRef.current = v !== "home" && v !== "idle";
     setPinnedState(pinnedRef.current);
     // Views with text input need keyboard focus; the others stay non-activating.
-    if (v === "copilot" || v === "note" || v === "tool") window.notch.notch.focus();
+    if (!o.passive && (v === "copilot" || v === "note" || v === "tool")) window.notch.notch.focus();
   }, []);
 
   const openTool = useCallback((key: string) => open("tool", { tool: key }), [open]);
@@ -260,7 +267,9 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
 
   const onPeek = useCallback(
     (p: Peek) => {
-      if (!signedInRef.current) return;
+      // Battery and Wi-Fi heads-ups need no account; everything else waits for sign-in.
+      const system = p.kind === "toast" && (p.src === "battery" || p.src === "wifi" || p.src === "screentime");
+      if (!signedInRef.current && !system) return;
       // Never cover something the user is working in (Luma, the teleprompter, a tile). It waits for the notch to be free.
       if (viewRef.current !== "idle") {
         if (!pendingPeek.current || p.kind === "break") pendingPeek.current = p;
@@ -272,6 +281,32 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
   );
 
   useEffect(() => window.notch.tool.on("pulse:peek", onPeek), [onPeek]);
+
+  // A call was detected: offer to start listening right here (it never starts hearing anything by itself).
+  useEffect(
+    () =>
+      onMeetingDetected((m) => {
+        if (!m) return;
+        onPeek({ kind: "toast", src: "meeting", level: "info", app: m.app, title: `${m.app} meeting detected`, sub: "Start listening to hear the call and answer questions as they are asked.", at: Date.now() });
+      }),
+    [onPeek],
+  );
+
+  // Signals: heads-ups (other apps, important mail, battery, Wi-Fi, plan) and the volume / brightness bar.
+  useEffect(() => {
+    startSignals();
+    const offToast = onSignalToast((t: SignalToast) => onPeek(t));
+    const offHud = onHud((e) => {
+      setHud(e);
+      window.clearTimeout(hudTimer.current);
+      hudTimer.current = window.setTimeout(() => setHud(null), 1700);
+    });
+    return () => {
+      offToast();
+      offHud();
+      window.clearTimeout(hudTimer.current);
+    };
+  }, [onPeek]);
 
   useEffect(() => {
     if (view !== "idle" || !pendingPeek.current) return;
@@ -499,7 +534,7 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
       case "tool":
         return (getTool(opts.tool)?.size ?? TOOL_DEFAULT_SIZE)[0];
       case "alert":
-        return 480;
+        return 700;
       case "peek":
         return 520;
       case "hello":
@@ -518,16 +553,17 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
         return 440;
       default:
         if (flash) return 340;
+        if (hud) return 340;
         if (badges.length) return 300;
         if (timers.length || (media.active && media.playing)) return 260;
         return (settings.layout.idleClock || settings.layout.idleDate ? 280 : 200) + (petSide !== "off" ? PET_PAD * 2 : 0);
     }
-  }, [petSide, view, opts.tool, settings.prompter.width, settings.layout, flash, badges.length, media.active, media.playing, timers.length]);
+  }, [petSide, view, opts.tool, settings.prompter.width, settings.layout, flash, hud, badges.length, media.active, media.playing, timers.length]);
 
   useLayoutEffect(() => {
     const el = contentRef.current;
     if (!el) return;
-    const measure = () => setContentH(view === "idle" ? IDLE_H : Math.max(IDLE_H, Math.ceil(el.getBoundingClientRect().height)));
+    const measure = () => setContentH(view === "idle" ? IDLE_H : Math.max(IDLE_H, Math.ceil(el.offsetHeight)));
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -535,14 +571,20 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
   }, [view]);
 
   // The main process makes the visible shape a drop target while something is dragged (see windows.ts).
-  useEffect(() => window.notch.notch.shape(width, contentH), [width, contentH]);
+  const look = notchLook(settings.layout);
+  const island = look.shape === "island";
+  const topGap = island ? ISLAND_GAP : 0;
+  const plainIdle = view === "idle" && !flash && !hud && !badges.length && !timers.length && !(media.active && media.playing) && !listening && !settings.layout.idleClock && !settings.layout.idleDate && petSide === "off";
+  const thin = look.shape === "line" && plainIdle;
+  const bodyH = thin ? LINE_H : contentH;
+  useEffect(() => window.notch.notch.shape(width * look.scale, (bodyH + topGap) * look.scale), [width, bodyH, topGap, look.scale]);
 
   const [glassFailed, setGlassFailed] = useState(false);
   const liquid = settings.theme === "liquid";
-  const liveGlass = liquid && settings.hideFromCapture && !glassFailed;
+  const liveGlass = liquid && settings.hideFromCapture && !glassFailed && look.scale === 1 && look.shape === "notch";
   const getLevel = useCallback(() => Number(stageRef.current?.style.getPropertyValue("--level") || 0), []);
   const expanded = view !== "idle";
-  const radius = expanded ? 30 : 15;
+  const radius = expanded ? 30 : island ? 16 : 15;
   const earPx = expanded ? EAR_OPEN : EAR_IDLE;
 
   const ctx: NotchCtx = {
@@ -574,7 +616,7 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
 
   return (
     <Ctx.Provider value={ctx}>
-      <div className="stage" ref={stageRef} style={{ ["--ear" as string]: `${earPx}px` }}>
+      <div className="stage" ref={stageRef} data-shape={thin ? "thin" : look.shape} style={{ ["--ear" as string]: `${earPx}px`, transform: look.scale === 1 ? undefined : `scale(${look.scale})`, transformOrigin: "top center" }}>
         {TOOLS.map((t) => t.Engine && <t.Engine key={t.key} />)}
         <CustomEngines />
         <motion.span className="ear ear-left" initial={false} animate={{ x: -width / 2 - earPx + 0.5 }} transition={SPRING} />
@@ -584,13 +626,16 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
           data-view={view}
           data-glass={liquid ? (liveGlass ? "live" : "static") : undefined}
           initial={false}
-          animate={{ width, height: contentH, borderBottomLeftRadius: radius, borderBottomRightRadius: radius }}
+          data-edge={look.edge === "off" ? undefined : look.edge}
+          style={{ marginTop: topGap }}
+          animate={{ width, height: bodyH, borderTopLeftRadius: island ? radius : 0, borderTopRightRadius: island ? radius : 0, borderBottomLeftRadius: thin ? 3 : radius, borderBottomRightRadius: thin ? 3 : radius }}
           transition={SPRING}
           onMouseEnter={onEnter}
           onMouseLeave={onLeave}
           onClick={() => view === "idle" && open("home")}
         >
           {liveGlass && <LiquidGlass radius={radius} idle={!expanded} opacity={settings.opacity} getLevel={getLevel} onUnavailable={() => setGlassFailed(true)} />}
+          {look.edge === "comet" && <div className="edge-ring" />}
           <div className="inner-glow" />
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.div
@@ -602,7 +647,7 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
               animate={{ opacity: 1, scale: 1, filter: "blur(0px)", transition: { duration: 0.22, delay: 0.05 } }}
               exit={{ opacity: 0, scale: 0.98, filter: "blur(4px)", transition: { duration: 0.1 } }}
             >
-              {view === "idle" && <Idle flash={flash} media={media} listening={listening} timer={timers[0]} layout={settings.layout} badge={badges[0]} petSide={petSide} />}
+              {view === "idle" && <Idle hud={hud} flash={flash} media={media} listening={listening} timer={timers[0]} layout={settings.layout} badge={badges[0]} petSide={petSide} />}
               {view === "home" && <Home media={media} />}
               {view === "prompter" && <Prompter />}
               {view === "copilot" && <Copilot />}
@@ -631,7 +676,7 @@ function NotchShell({ snap }: { snap: NonNullable<ReturnType<typeof useStore>> }
             </motion.div>
           </AnimatePresence>
         </motion.div>
-        <div className="outer-glow" style={{ width: width * 0.9, top: contentH - 26 }} data-on={listening ? "1" : "0"} />
+        <div className="outer-glow" style={{ width: width * 0.9, top: bodyH + topGap - 26 }} data-on={listening ? "1" : "0"} />
       </div>
     </Ctx.Provider>
   );
@@ -693,13 +738,31 @@ function PetSlot({ side, at }: { side: PetSide; at: "left" | "right" }) {
   return side === at ? <IdlePet /> : <span className="idle-pet-sp" />;
 }
 
-function Idle({ flash, media, listening, timer, layout, badge, petSide }: { petSide: PetSide; flash: Flash | null; media: ReturnType<typeof useMedia>; listening: boolean; timer?: Timer; layout: LayoutSettings; badge?: LiveBadge }) {
+function Idle({ hud, flash, media, listening, timer, layout, badge, petSide }: { hud: HudEvent | null; petSide: PetSide; flash: Flash | null; media: ReturnType<typeof useMedia>; listening: boolean; timer?: Timer; layout: LayoutSettings; badge?: LiveBadge }) {
   if (flash) {
     const Icon = flash.tone === "error" || flash.tone === "warn" ? TriangleAlert : Check;
     return (
       <div className={`idle idle-flash tone-${flash.tone}`}>
         <Icon size={14} strokeWidth={2.5} />
         <span>{flash.text}</span>
+      </div>
+    );
+  }
+  if (hud) {
+    const Icon = hud.kind === "brightness" ? Sun : hud.muted || hud.value === 0 ? VolumeX : hud.value < 40 ? Volume1 : Volume2;
+    const shown = hud.kind === "volume" && hud.muted ? 0 : hud.value;
+    return (
+      <div className="nx">
+        <div className="idle idle-hud" role="status" aria-label={`${hud.kind} ${shown}%`}>
+          <span className="hud-l">
+            <Icon size={15} strokeWidth={2.2} />
+            <span className="hud-bar">
+              <i style={{ width: `${shown}%` }} />
+            </span>
+          </span>
+          <span className="camera-gap" />
+          <span className="hud-v">{hud.kind === "volume" && hud.muted ? "Muted" : `${shown}%`}</span>
+        </div>
       </div>
     );
   }

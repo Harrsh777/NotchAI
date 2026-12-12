@@ -22,6 +22,13 @@ import { tool as wallpaper } from "./tools/wallpaper";
 import { tool as sysmon } from "./tools/sysmon";
 import { tool as record } from "./tools/record";
 import { tool as build } from "./tools/build";
+import { tool as meeting } from "./tools/meeting";
+import { tool as attention } from "./tools/attention";
+import { tool as vault } from "./tools/vault";
+import { tool as keysound } from "./tools/keysound";
+import { tool as links } from "./tools/links";
+import { tool as convert } from "./tools/convert";
+import { tool as screentime } from "./tools/screentime";
 
 /**
  * Every tile, in home-grid order. The grid fills pages of 14 cells in this order (wide = 2 cells, big = 4),
@@ -33,7 +40,7 @@ export const TOOLS: ToolDef[] = [
   // page 2
   media, clipboard, coffee, notes, shot, phone, calc, voice, qr, search,
   // page 3
-  clock, space, todo, wallpaper, sysmon, record, build, mirror, luma, drop,
+  clock, space, todo, wallpaper, sysmon, record, build, meeting, attention, vault, keysound, links, convert, screentime, mirror, luma, drop,
 ];
 
 export const CELLS_PER_PAGE = 14;

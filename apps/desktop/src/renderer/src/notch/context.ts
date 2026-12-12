@@ -23,6 +23,8 @@ export interface OpenOptions {
   initialText?: string;
   /** For the "tool" view: which tile to open. */
   tool?: string;
+  /** Open without taking keyboard focus from the app the user is in (e.g. a meeting answer popping up). */
+  passive?: boolean;
 }
 
 /** A reminder-style alert that pops out of the notch (title, note, time; Snooze / Done on hover). */

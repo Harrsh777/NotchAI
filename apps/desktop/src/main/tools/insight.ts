@@ -4,14 +4,17 @@ import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ToolArea } from "./types";
+import { getBilling } from "../billing";
+import type { PlanId } from "../../shared/billing";
 import { TILE_SCHEME, TileDocs } from "./insight/tiledoc";
+import { VAULT_SCHEME_PRIVILEGE } from "../vault/scheme";
 import { PNG_DATA_URL, parseRegWallpaper, safeFileName, validCoords } from "./insight/util";
 
 /**
  * Weather, colour, QR, wallpaper, pets, custom tiles: main-process side.
  * `notchai-tile:` must be registered as a scheme before the app is ready; this module is imported at startup, so the call below runs in time.
  */
-protocol.registerSchemesAsPrivileged([{ scheme: TILE_SCHEME, privileges: { standard: true, secure: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: TILE_SCHEME, privileges: { standard: true, secure: true } }, VAULT_SCHEME_PRIVILEGE]);
 
 const tiles = new TileDocs(() => randomUUID());
 
@@ -118,7 +121,28 @@ const jpegUrl = (img: Electron.NativeImage, width: number, q: number) => {
 };
 let wallThumbs: { id: string; name: string; thumb: string }[] | null = null;
 
+/** The first two bundled wallpapers are free; the rest are for Pro and Enterprise. */
+const FREE_WALLPAPERS = 2;
+const PLAN_TTL = 2 * 60_000;
+let plan: { at: number; id: PlanId } = { at: 0, id: "free" };
+
+/** The signed-in user's plan. Remembers the last answer when the server can't be reached, so a Pro user offline keeps Pro. */
+async function currentPlan(force = false): Promise<PlanId> {
+  if (!force && Date.now() - plan.at < PLAN_TTL) return plan.id;
+  const b = await getBilling();
+  // On an error, keep the last known plan and try again in about a minute.
+  plan = b.error ? { at: Date.now() - PLAN_TTL + 60_000, id: plan.id } : { at: Date.now(), id: b.plan };
+  return plan.id;
+}
+const isPaid = (p: PlanId) => p === "pro" || p === "enterprise";
+
 async function listWallpapers() {
+  const base = await listWallpaperFiles();
+  const paid = isPaid(await currentPlan());
+  return base.map((w, i) => ({ ...w, locked: !paid && i >= FREE_WALLPAPERS }));
+}
+
+async function listWallpaperFiles() {
   if (wallThumbs) return wallThumbs;
   let names: string[] = [];
   try {
@@ -138,6 +162,12 @@ async function listWallpapers() {
 /** Sets one of the bundled wallpapers as the Windows desktop picture; returns a downscaled copy so the notch can match its colours. */
 async function applyWallpaper(id: unknown) {
   if (typeof id !== "string" || !WALL_RE.test(`${id}.png`)) throw new Error("Unknown wallpaper");
+  const files = await listWallpaperFiles();
+  const index = files.findIndex((w) => w.id === id);
+  if (index >= FREE_WALLPAPERS && !isPaid(await currentPlan())) {
+    // The plan may have just changed (the user just upgraded): check once more with the server before refusing.
+    if (!isPaid(await currentPlan(true))) throw new Error("PRO_ONLY: This wallpaper is part of NotchAI Pro.");
+  }
   const src = join(wallDir(), `${id}.png`);
   const buf = await readFile(src); // throws if it doesn't exist
   const img = nativeImage.createFromBuffer(buf);

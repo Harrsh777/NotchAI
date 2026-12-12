@@ -34,6 +34,10 @@
 .nx .dots{position:absolute;right:0;display:flex;gap:5px}
 .nx .dots button{width:6px;height:6px;border-radius:50%;border:0;background:rgba(255,255,255,.2);cursor:pointer;transition:.2s}
 .nx .dots button.on{background:var(--accent);width:14px;border-radius:3px}
+.nx .dots.editing{gap:6px;align-items:center}
+.nx .dots.editing button,.nx .dots.editing button.on{width:24px;height:22px;border-radius:7px;display:grid;place-items:center;font:700 11px system-ui,sans-serif;color:var(--text-2);background:var(--fill-2);box-shadow:inset 0 0 0 1px var(--line)}
+.nx .dots.editing button.on{background:var(--accent);color:var(--accent-ink,#000);box-shadow:none}
+.nx .dots.editing button.drop-on{box-shadow:0 0 0 2px var(--accent);transform:scale(1.18)}
 .nx .tile{position:relative;border-radius:18px;background:var(--fill);padding:10px 12px;cursor:pointer;overflow:hidden;display:flex;flex-direction:column;
   transition:background .2s,transform .2s var(--ease);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.05)}
 .nx .tile:hover{background:rgba(255,255,255,.09)}
@@ -241,6 +245,10 @@
 .nx .wthumb:hover{transform:scale(1.03)}
 .nx .wthumb.on{box-shadow:0 0 0 2px #000,0 0 0 3.5px var(--accent)}
 .nx .wthumb span{position:absolute;left:8px;bottom:6px;font-size:11px;font-weight:600;text-shadow:0 1px 4px rgba(0,0,0,.6)}
+.nx .wthumb.locked{box-shadow:inset 0 0 0 .5px rgba(255,255,255,.12)}
+.nx .wthumb.locked::after{content:"";position:absolute;inset:0;border-radius:inherit;background:rgba(8,8,12,.5);backdrop-filter:saturate(.6)}
+.nx .wthumb .wlock{position:absolute;z-index:1;top:6px;right:6px;display:inline-flex;align-items:center;gap:4px;padding:2px 7px 2px 6px;border-radius:999px;font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:.02em;color:#1a1204;background:linear-gradient(135deg,#ffd36a,#ff9f43);box-shadow:0 1px 6px rgba(0,0,0,.4)}
+.nx .wthumb.locked span{z-index:1}
 .nx .wall-side{display:flex;flex-direction:column;gap:12px}
 .nx .acc{display:flex;align-items:center;gap:10px}
 .nx .acc-sw{width:36px;height:36px;border-radius:10px;background:var(--accent)}
@@ -429,6 +437,10 @@
 .nx .pet .scan{animation:nx-scan 2.4s linear infinite}
 @keyframes nx-scan{to{transform:translateY(26px)}}
 .nx .pet .led{animation:nx-blink 1.4s infinite}
+/* The collapsed notch's pet only moves in short bursts (see IdlePet): a looping animation keeps the GPU drawing every frame. */
+.nx.idle-pet:not(.awake) .pet,.nx.idle-pet:not(.awake) .pet *{animation:none!important}
+/* ...and when it does move it steps (about 6 fps) instead of gliding: a smooth loop made the GPU redraw the whole transparent window 144 times a second. */
+.nx.idle-pet .pet *{animation-timing-function:steps(10,end)!important}
 .nx .peek{position:fixed;top:32px;left:50%;transform:translateX(-50%);z-index:19;width:70px;height:62px;pointer-events:none}
 .nx .peek-clip{position:absolute;inset:0;overflow:hidden}
 .nx .peek-in{width:70px;height:70px;transform:translateY(-100%);transition:transform .7s var(--spring);pointer-events:auto;cursor:pointer}
@@ -451,7 +463,7 @@
 .nx .xp .xpbar{flex:1}
 .nx .pi-stats{font-size:11.5px;color:var(--text-3)}
 .nx .pi-lbl{font-size:11px;color:var(--text-3);font-weight:500}
-.nx .pet-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.nx .pet-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
 .nx .pcard{position:relative;border-radius:12px;background:var(--fill);padding:6px 4px 5px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;font-size:10.5px;color:var(--text-2);transition:background .15s}
 .nx .pcard:hover{background:var(--fill-2)}
 .nx .pcard.on{box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--text)}
@@ -495,3 +507,17 @@
 .nx .linkbtn{background:none;border:0;padding:0;color:var(--accent);cursor:pointer;font:inherit;text-decoration:underline}
 .tile-ghost{position:fixed;z-index:99999;pointer-events:none;transform:translate(-50%,-50%);padding:6px 12px;border-radius:12px;background:rgba(40,40,46,.96);color:#fff;font:600 12px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.45);white-space:nowrap}
 .nx .pages.editing .tile>*:not(.tile-x){pointer-events:none}
+
+/* ---- dock: thin quick-launch row at the bottom of home ---- */
+.nx .dock-wrap{position:relative;display:flex;justify-content:center;margin:4px 0 2px}
+.nx .dock{display:flex;align-items:center;gap:2px;height:34px;padding:0 6px;border-radius:12px;background:var(--fill);border:1px solid var(--line);max-width:100%;overflow:hidden}
+.nx .dock-i{width:30px;height:26px;flex:0 0 auto;border:0;border-radius:8px;background:none;color:var(--text-3);display:grid;place-items:center;cursor:pointer;transition:.15s}
+.nx .dock-i:hover:not(:disabled){background:var(--fill-2);color:var(--text)}
+.nx .dock-i.on{color:var(--text);background:var(--fill-2)}
+.nx .dock-i:disabled{opacity:.4;cursor:default}
+.nx .dock-sep{width:1px;height:16px;background:var(--line);margin:0 4px}
+.nx .dock-pop{position:absolute;bottom:40px;left:50%;transform:translateX(-50%);z-index:20;padding:10px;border-radius:14px;background:var(--fill-2);border:1px solid var(--line);backdrop-filter:blur(20px);max-width:90%}
+.nx .dock-pop-t{display:block;font-size:11px;color:var(--text-3);margin-bottom:6px}
+.nx .dock-grid{display:flex;flex-wrap:wrap;gap:4px;max-width:520px}
+.nx .dock-grid .dock-i{background:var(--fill);color:var(--text-3)}
+.nx .dock-grid .dock-i.on{color:var(--accent-ink,#000);background:var(--accent)}

@@ -9,7 +9,7 @@ A Dynamic-Island-style notch for Windows that sits under your webcam: a voice-fo
 - **A board of tiles:** swipe through weather, timer, reminders, to-dos, clipboard history, calculator, colour picker, QR codes, clock, pet, now playing, mirror and more, or build your own tile.
 - **System monitor (new):** live CPU, memory and GPU usage with history graphs.
 - **macOS-style dock (new):** floating dock of pinned and running apps. While it is on, the Windows taskbar auto-hides, and it is restored when you switch the dock off.
-- **Wallpapers (new):** pick a bundled wallpaper from the notch to set it as your desktop picture; the notch recolours itself to match.
+- **Wallpapers (new):** pick a bundled wallpaper (the first two are free, the rest are Pro) from the notch to set it as your desktop picture; the notch recolours itself to match.
 - **Smart screen recording (new):** record your screen and get a professionally framed video without editing. A virtual camera follows your pointer and eases in 1.2×–1.6× on whatever you click, type in or scroll, then drifts back out; random pointer wandering is ignored. Optional cursor highlight with click ripples, motion blur, and 1080p / 1440p / 4K output. The untouched original is saved next to the edited video. Start it from the Record tile or with `Ctrl+Alt+R`.
 - **NotchDrop:** drop a file on the notch to convert, compress, OCR, remove backgrounds, zip, summarise, translate or transcribe it.
 - **Capture tools:** screenshots, grab text from the screen, and search what you captured.
@@ -25,6 +25,7 @@ A Dynamic-Island-style notch for Windows that sits under your webcam: a voice-fo
 | | Free | Pro | Enterprise |
 |---|---|---|---|
 | Every feature | yes | yes | yes |
+| Bundled wallpapers | first 2 | all 15 | all 15 |
 | AI chats per day | 30 | 150 | 600 |
 | NotchDrop AI requests per day | 1,500 | 7,500 | 30,000 |
 | Voice sessions per day | 600 | 3,000 | 12,000 |
@@ -48,7 +49,7 @@ The notch appears at the top-centre of your built-in screen. Hover it, or use th
 | `Ctrl+Alt+P` | Start / stop teleprompter |
 | `Ctrl+Alt+Space` | Pause / resume teleprompter |
 | `Ctrl+Alt+↑ / ↓` | Teleprompter pace |
-| `Ctrl+Alt+A` | Ask Luma by voice (auto-sends when you stop talking) |
+| `Alt+A` | Ask Luma by voice (auto-sends when you stop talking) |
 | `Ctrl+Alt+J` | Quick note (dictate) |
 | `Ctrl+Alt+R` | Start / stop screen recording |
 | `Ctrl+Alt+H` | Hide / show NotchAI |

@@ -9,6 +9,9 @@ import { fromUtf8, toUtf8 } from "@smithy/util-utf8";
 
 export type TranscriberState = "idle" | "starting" | "listening" | "stopping" | "error";
 
+/** "mic" is the microphone; "system" is whatever the PC is playing (a call, even through headphones). */
+export type AudioSource = "mic" | "system";
+
 export interface TranscriberHandlers {
   onPartial?(text: string): void;
   onFinal?(text: string): void;
@@ -31,8 +34,13 @@ function audioEvent(pcm: Uint8Array) {
   });
 }
 
-function friendlyMicError(err: unknown): string {
+function friendlyMicError(err: unknown, source: AudioSource = "mic"): string {
   const name = (err as DOMException)?.name;
+  if (source === "system") {
+    if ((err as Error)?.message?.startsWith("No system audio")) return (err as Error).message;
+    if (name === "NotAllowedError" || name === "NotSupportedError" || name === "AbortError") return "Couldn't capture the PC's sound. System audio capture isn't available on this device.";
+    return (err as Error)?.message || "Couldn't capture the PC's sound.";
+  }
   if (name === "NotAllowedError") return "Microphone access is blocked. Allow it in Windows Settings → Privacy → Microphone.";
   if (name === "NotFoundError") return "No microphone found.";
   if (name === "NotReadableError") return "The microphone is busy in another app.";
@@ -51,6 +59,7 @@ export class Transcriber {
   constructor(
     private purpose: "dictation" | "prompter",
     private h: TranscriberHandlers,
+    private source: AudioSource = "mic",
   ) {}
 
   get current() {
@@ -74,12 +83,7 @@ export class Transcriber {
     this.pending = [];
     try {
       // Start the mic and fetch the presigned URL in parallel to minimise time-to-first-word.
-      const [stream, session] = await Promise.all([
-        navigator.mediaDevices.getUserMedia({
-          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        }),
-        window.notch.ai.transcribeSession(this.purpose),
-      ]);
+      const [stream, session] = await Promise.all([this.openStream(), window.notch.ai.transcribeSession(this.purpose)]);
       if ((this.state as TranscriberState) !== "starting") {
         stream.getTracks().forEach((t) => t.stop());
         return;
@@ -88,7 +92,8 @@ export class Transcriber {
       this.ctx = new AudioContext({ sampleRate: session.sampleRate });
       await this.ctx.audioWorklet.addModule(new URL("./pcm-worklet.js", document.baseURI).href);
       const source = this.ctx.createMediaStreamSource(stream);
-      this.node = new AudioWorkletNode(this.ctx, "pcm-capture");
+      // System sound is stereo: mix it down to one channel so a voice panned to one side isn't lost.
+      this.node = new AudioWorkletNode(this.ctx, "pcm-capture", this.source === "system" ? { channelCount: 1, channelCountMode: "explicit" } : undefined);
       this.node.port.onmessage = (e) => {
         const msg = e.data as { type: "pcm"; buffer: ArrayBuffer } | { type: "level"; value: number };
         if (msg.type === "level") this.h.onLevel?.(msg.value);
@@ -114,8 +119,27 @@ export class Transcriber {
       };
     } catch (err) {
       const msg = (err as Error)?.message ?? "";
-      this.fail(msg.includes("server") || msg.includes("NotchAI") ? msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : friendlyMicError(err));
+      this.fail(msg.includes("server") || msg.includes("NotchAI") ? msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : friendlyMicError(err, this.source));
     }
+  }
+
+  /**
+   * The microphone, or the PC's own sound. System audio is captured as loopback of the output mix, so it works
+   * with headphones on; the main process grants it (see setDisplayMediaRequestHandler). The screen video that
+   * getDisplayMedia insists on is dropped immediately, only the sound is kept.
+   */
+  private async openStream(): Promise<MediaStream> {
+    if (this.source === "mic") {
+      return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    }
+    const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    display.getVideoTracks().forEach((t) => t.stop());
+    const audio = display.getAudioTracks();
+    if (!audio.length) throw new Error("No system audio was available to listen to.");
+    audio[0].addEventListener("ended", () => {
+      if (this.state === "listening" || this.state === "starting") this.fail("The PC's sound capture stopped.");
+    });
+    return new MediaStream(audio);
   }
 
   private push(frame: Uint8Array) {

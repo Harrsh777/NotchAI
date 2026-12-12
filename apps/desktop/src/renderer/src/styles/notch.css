@@ -2020,7 +2020,7 @@
 }
 
 /* ---------- Peek: news, weather events ---------- */
-.peek {
+.npeek {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -2066,24 +2066,49 @@
   color: var(--text-3);
   white-space: nowrap;
 }
-.pk-title {
-  font-size: 15px;
-  font-weight: 620;
-  line-height: 1.32;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.pk-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
-.peek-card .pk-title {
-  white-space: normal;
+.peek-card .pk-main {
+  align-items: flex-start;
+}
+.pk-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 50px;
+  height: 50px;
+  border-radius: 16px;
+  color: #fff;
+  background: linear-gradient(135deg, var(--tag-a), var(--tag-b));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--tag-a) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.pk-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+.pk-title {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--text);
+  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
-  font-size: 16.5px;
+  overflow: hidden;
+}
+.peek-card .pk-title {
+  -webkit-line-clamp: 4;
+  font-size: 17px;
 }
 .pk-sum {
-  margin: 0;
+  margin: 4px 0 0 64px;
   font-size: 13px;
   line-height: 1.45;
   color: var(--text-2, var(--text));
@@ -2094,7 +2119,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 4px;
+  margin: 6px 0 0 64px;
 }
 .pk-act .btn.ghost {
   margin-left: auto;
@@ -2102,6 +2127,7 @@
 }
 .pk-hint,
 .pk-held {
+  margin-left: 64px;
   font-size: 11px;
   color: var(--text-3);
 }
@@ -2110,8 +2136,8 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 2px;
-  background: var(--tag);
+  height: 3px;
+  background: linear-gradient(90deg, var(--tag-a, var(--tag)), var(--tag-b, var(--tag)));
   opacity: 0.85;
   transform-origin: left center;
   transform: scaleX(calc(1 - var(--p, 0)));
@@ -2137,11 +2163,190 @@
   gap: 2px;
   min-width: 0;
 }
+.pk-tx {
+  flex: 1;
+}
 .pk-tx b {
   font-size: 15px;
   font-weight: 640;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .pk-tx span {
   font-size: 12.5px;
+  line-height: 1.35;
   color: var(--text-3);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.pk-from {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.peek-toast {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px 16px;
+}
+.pk-ic.tc-notif { background: linear-gradient(135deg, #5b8def, #3a5fd0); }
+.pk-ic.tc-mail { background: linear-gradient(135deg, #ff8a4c, #e0486a); }
+.pk-ic.tc-plan { background: linear-gradient(135deg, #ffc247, #e08a1e); }
+.pk-ic.tc-wifi { background: linear-gradient(135deg, #34c9a0, #1e8f78); }
+.pk-ic.tc-wifi.tl-down { background: linear-gradient(135deg, #8a8f9c, #5a5f6c); }
+.pk-ic.tc-battery { background: linear-gradient(135deg, #3ddc84, #1f9d5c); }
+.pk-ic.tc-battery.tl-low { background: linear-gradient(135deg, #ffb84d, #e0801e); }
+.pk-ic.tc-battery.tl-critical { background: linear-gradient(135deg, #ff6a6a, #d62f3a); }
+.pk-ic.tc-plan.tl-free { background: linear-gradient(135deg, #8a8f9c, #5a5f6c); }
+
+/* ---------- Collapsed-notch animations: cheap on purpose ----------
+   The notch is a large transparent always-on-top window. A smooth looping animation inside it makes Chromium repaint
+   and recomposite the whole window on every display frame (144 per second on a fast monitor), which measured at more
+   than one CPU core for a few pixels of equaliser or pet. Stepped timing redraws only a handful of times a second,
+   and the bars scale (a compositor property) instead of resizing (a layout + paint property). */
+.idle .eq i {
+  height: 100%;
+  transform-origin: bottom;
+  animation-name: eq-scale;
+  animation-timing-function: steps(6, end);
+}
+@keyframes eq-scale {
+  0%, 100% { transform: scaleY(0.25); }
+  50% { transform: scaleY(1); }
+}
+.idle .bars i,
+.idle .recdot {
+  animation-timing-function: steps(4, end);
+}
+
+/* ---------- volume / brightness bar in the collapsed notch ---------- */
+.idle-hud {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  color: var(--text);
+}
+.idle-hud .hud-l {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.idle-hud .hud-bar {
+  flex: 1;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+.idle-hud .hud-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: #fff;
+  transition: width 0.12s ease-out;
+}
+.idle-hud .hud-v {
+  flex: 1;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.pk-ic.tc-meeting { background: linear-gradient(135deg, #7a5cff, #3d7bff); }
+.pk-act-tight { margin: 8px 0 0; }
+.peek-toast .pk-act .btn.stop { background: rgba(255, 90, 95, 0.16); color: #ff8d8d; }
+
+/* ===== Notch look: shape, edge light ===== */
+
+/* island floats below the edge, line is a thin bar until opened: no ears on either while collapsed */
+.stage[data-shape="island"] .ear,
+.stage[data-shape="thin"] .ear {
+  display: none;
+}
+.stage[data-shape="thin"] .notch .content {
+  opacity: 0;
+}
+
+.notch[data-edge] {
+  --edge-c: var(--accent, #c72c55);
+  --edge-c2: var(--accent-2, #f05a7e);
+}
+.notch[data-edge="soft"],
+.notch[data-edge="comet"] {
+  box-shadow:
+    0 0 22px 1px color-mix(in srgb, var(--edge-c) 38%, transparent),
+    0 0 3px 0 color-mix(in srgb, var(--edge-c2) 60%, transparent),
+    0 10px 40px rgba(0, 0, 0, 0.35);
+}
+.notch.is-idle[data-edge="soft"],
+.notch.is-idle[data-edge="comet"] {
+  box-shadow:
+    0 0 18px 1px color-mix(in srgb, var(--edge-c) 34%, transparent),
+    0 0 3px 0 color-mix(in srgb, var(--edge-c2) 55%, transparent);
+}
+.notch[data-edge="comet"] {
+  box-shadow:
+    0 0 16px 0 color-mix(in srgb, var(--edge-c) 22%, transparent),
+    0 10px 40px rgba(0, 0, 0, 0.35);
+}
+.notch.is-idle[data-edge="comet"] {
+  box-shadow: 0 0 14px 0 color-mix(in srgb, var(--edge-c) 20%, transparent);
+}
+.notch[data-edge="breathe"] {
+  animation: edge-breathe 3.6s ease-in-out infinite;
+}
+@keyframes edge-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 8px 0 color-mix(in srgb, var(--edge-c) 18%, transparent), 0 10px 40px rgba(0, 0, 0, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 28px 3px color-mix(in srgb, var(--edge-c) 50%, transparent), 0 0 4px 0 color-mix(in srgb, var(--edge-c2) 60%, transparent), 0 10px 40px rgba(0, 0, 0, 0.35);
+  }
+}
+
+@property --edge-a {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.edge-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  background: conic-gradient(from var(--edge-a), transparent 0 62%, color-mix(in srgb, var(--edge-c) 70%, transparent) 84%, var(--edge-c2) 96%, #fff 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: edge-spin 3.6s linear infinite;
+}
+@keyframes edge-spin {
+  to {
+    --edge-a: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notch[data-edge="breathe"],
+  .edge-ring {
+    animation: none;
+  }
 }

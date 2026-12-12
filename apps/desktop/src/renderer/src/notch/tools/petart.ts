@@ -5,6 +5,7 @@ export interface PetInfo {
   pro?: boolean;
 }
 export const PETS: Record<string, PetInfo> = {
+  bot: { name: "Bolt" },
   luma: { name: "Luma", c: ["#a3ccff", "#3d6ff2"] },
   mochi: { name: "Mochi", c: ["#ffd3e0", "#f27aa0"] },
   pip: { name: "Pip", c: ["#c9f8de", "#33b07a"] },
@@ -33,7 +34,20 @@ export function petSVG(kind: string, acc = "none"): string {
     `<ellipse cx="27" cy="67" rx="5" ry="3" fill="${ck}" opacity=".55"/><ellipse cx="73" cy="67" rx="5" ry="3" fill="${ck}" opacity=".55"/><path d="M45.5 66.5q4.5 4.5 9 0" stroke="#1b1f2e" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
   let defs = "";
   let body = "";
-  if (kind === "byte") {
+  if (kind === "bot") {
+    // Clean, flat little robot: soft white body, dark visor with two pill eyes, tiny feet and arms.
+    defs = `<linearGradient id="${id}a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e4e2da"/></linearGradient>`;
+    body = `<ellipse cx="50" cy="94" rx="24" ry="3.2" fill="#000" opacity=".18"/>
+     <rect x="31" y="84" width="14" height="9" rx="4.5" fill="#c5c8d0"/><rect x="55" y="84" width="14" height="9" rx="4.5" fill="#c5c8d0"/>
+     <rect x="8" y="50" width="12" height="24" rx="6" fill="#efede6"/><rect x="80" y="50" width="12" height="24" rx="6" fill="#efede6"/>
+     <rect x="16" y="14" width="68" height="74" rx="26" fill="url(#${id}a)"/>
+     <path d="M26 30q4-10 16-12" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round" opacity=".9"/>
+     <rect x="24" y="30" width="52" height="40" rx="17" fill="#0c0d11"/>
+     <g class="eyes-o"><g class="pupils"><rect x="35" y="41" width="9" height="15" rx="4.5" fill="#fff"/><rect x="56" y="41" width="9" height="15" rx="4.5" fill="#fff"/></g></g>
+     <g class="eyes-h"><path d="M34 54q5.5-9 11 0M55 54q5.5-9 11 0" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round"/></g>
+     <circle cx="31" cy="62" r="2.6" fill="#ff9ab0" opacity=".55"/><circle cx="69" cy="62" r="2.6" fill="#ff9ab0" opacity=".55"/>
+     <rect x="42" y="77" width="16" height="3.4" rx="1.7" fill="#c9ccd4"/>`;
+  } else if (kind === "byte") {
     defs = `<linearGradient id="${id}a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3f5f9"/><stop offset="1" stop-color="#97a1b3"/></linearGradient><filter id="${id}f" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.8"/></filter><clipPath id="${id}v"><rect x="22" y="40" width="56" height="28" rx="12"/></clipPath>`;
     body = `<line x1="50" y1="21" x2="50" y2="9" stroke="#97a1b3" stroke-width="2.5"/><circle class="led" cx="50" cy="7.5" r="3.6" fill="#ff4d6d"/><rect x="7" y="46" width="9" height="18" rx="3.5" fill="#7d8698"/><rect x="84" y="46" width="9" height="18" rx="3.5" fill="#7d8698"/><rect x="14" y="20" width="72" height="68" rx="20" fill="url(#${id}a)"/><rect x="22" y="40" width="56" height="28" rx="12" fill="#0b0f19"/>
      <g clip-path="url(#${id}v)"><rect class="scan" x="22" y="40" width="56" height="3" fill="#5ff5ff" opacity=".22"/></g>

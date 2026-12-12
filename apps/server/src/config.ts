@@ -62,6 +62,19 @@ export const config = {
     pendingHours: 24,
   },
 
+  /** Vault: end-to-end encrypted storage. The server only ever holds ciphertext plus a KMS-sealed per-account secret ("pepper"). */
+  vault: {
+    freeQuotaBytes: Number(env.VAULT_FREE_QUOTA_BYTES ?? 100 * 1024 * 1024),
+    proQuotaBytes: Number(env.VAULT_PRO_QUOTA_BYTES ?? 1024 * 1024 * 1024),
+    enterpriseQuotaBytes: Number(env.VAULT_ENTERPRISE_QUOTA_BYTES ?? 4 * 1024 * 1024 * 1024),
+    maxItems: 5000,
+    /** How long a signed upload URL works. */
+    uploadSeconds: 900,
+    downloadSeconds: 300,
+    /** A started upload that never completed is dropped after this long. */
+    pendingMs: 24 * 3600_000,
+  },
+
   /** NotchMail: OAuth clients and token encryption. Without client ids the provider is reported as not configured. */
   mail: {
     google: { clientId: env.GOOGLE_CLIENT_ID ?? "", clientSecret: env.GOOGLE_CLIENT_SECRET ?? "" },
@@ -135,6 +148,8 @@ export const config = {
     mail: [5, 30], // anything that sends an email (resend, forgot)
     token: [20, 300],
     billing: [5, 30],
+    vaultapi: [90, 3000], // vault reads and uploads
+    vaultkey: [Number(env.VAULT_KEY_PER_MINUTE ?? 10), Number(env.VAULT_KEY_PER_DAY ?? 300)], // pepper requests: the brake on guessing a PIN with a stolen session (10 million PINs at 300 a day)
     shareapi: [30, 600], // owner actions (create, update, list)
     sharecreate: [10, 100], // new links per user
     sharereport: [3, 20], // abuse reports per visitor

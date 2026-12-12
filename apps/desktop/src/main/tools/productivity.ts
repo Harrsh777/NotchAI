@@ -47,6 +47,12 @@ interface ClipFile {
 let clips: Clip[] = [];
 let paused = false;
 let lastSeen = "";
+/** Text that must never enter the history (a password copied out of the vault). */
+let ignoreClip: string | null = null;
+export function ignoreClipboardText(t: string | null) {
+  ignoreClip = t;
+  if (t !== null) lastSeen = t;
+}
 let pollTimer: NodeJS.Timeout | null = null;
 let saveTimer: NodeJS.Timeout | null = null;
 let dirty = false;
@@ -218,6 +224,10 @@ async function poll() {
   const im = t.trim() ? null : await readImage();
   polling = false;
   if (paused) return;
+  if (ignoreClip !== null && t === ignoreClip) {
+    lastSeen = t;
+    return;
+  }
   if (im) {
     if (im.key === lastSeen) return;
     lastSeen = im.key;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Image as ImageIcon, MonitorUp } from "lucide-react";
+import { Image as ImageIcon, Lock, MonitorUp } from "lucide-react";
 import { Toggle, useLocal, type ToolDef } from "../kit";
 import { useNotch } from "../context";
 import { accentFromPixels, hex2rgb } from "./colorutil";
@@ -148,7 +148,7 @@ function View() {
   const w = useWall();
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  const [list, setList] = useState<{ id: string; name: string; thumb: string }[]>([]);
+  const [list, setList] = useState<{ id: string; name: string; thumb: string; locked?: boolean }[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [picked, setPicked] = useLocal<string>("wallPick", "");
   useEffect(() => {
@@ -175,8 +175,11 @@ function View() {
       w.setFollow(true);
       setPicked(id);
       flash(r.desktop ? `${name} set as your wallpaper` : `${name}: notch colors matched`, "ok");
-    } catch {
-      flash("Couldn't set that wallpaper", "warn");
+    } catch (e) {
+      if (/PRO_ONLY/.test(String((e as Error)?.message))) {
+        flash("That wallpaper is part of Pro", "warn", 3200);
+        void window.notch.studio.open("billing");
+      } else flash("Couldn't set that wallpaper", "warn");
     } finally {
       setBusy(false);
     }
@@ -229,7 +232,21 @@ function View() {
     <div className="wall">
       <div className="wall-grid">
         {list.map((p) => (
-          <div key={p.id} role="button" tabIndex={0} className={`wthumb${w.wall.id === "custom" && picked === p.id ? " on" : ""}`} style={{ backgroundImage: `url(${p.thumb})` }} onClick={() => void pickBundled(p.id, p.name)} onKeyDown={(e) => e.key === "Enter" && void pickBundled(p.id, p.name)}>
+          <div
+            key={p.id}
+            role="button"
+            tabIndex={0}
+            className={`wthumb${w.wall.id === "custom" && picked === p.id ? " on" : ""}${p.locked ? " locked" : ""}`}
+            style={{ backgroundImage: `url(${p.thumb})` }}
+            title={p.locked ? "Pro wallpaper. Upgrade to use it." : undefined}
+            onClick={() => void pickBundled(p.id, p.name)}
+            onKeyDown={(e) => e.key === "Enter" && void pickBundled(p.id, p.name)}
+          >
+            {p.locked && (
+              <em className="wlock">
+                <Lock size={11} /> Pro
+              </em>
+            )}
             <span>{p.name}</span>
           </div>
         ))}

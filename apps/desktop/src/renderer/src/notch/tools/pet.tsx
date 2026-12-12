@@ -16,7 +16,7 @@ interface Pet {
   lives: number;
   greeted?: boolean;
 }
-const DEF_PET: Pet = { kind: "luma", acc: "none", name: "Luma", xp: 0, level: 1, clicks: 0, focus: 0, lives: 0 };
+const DEF_PET: Pet = { kind: "bot", acc: "none", name: "Bolt", xp: 0, level: 1, clicks: 0, focus: 0, lives: 0 };
 const KEY = "pet";
 const PREVIEW_KEY = "petPreview";
 
@@ -114,7 +114,7 @@ function View() {
   const togglePreview = () => {
     const next = !preview;
     setPreview(next);
-    if (!next && PETS[pet.kind].pro) setPet({ ...pet, kind: "luma", name: pet.name === PETS[pet.kind].name ? "Luma" : pet.name });
+    if (!next && PETS[pet.kind].pro) setPet({ ...pet, kind: "bot", name: pet.name === PETS[pet.kind].name ? "Bolt" : pet.name });
     flash(next ? "Pro pets preview on" : "Pro pets preview off", "ok", 1400);
   };
 
@@ -290,8 +290,25 @@ export function IdlePet() {
       if (raf) cancelAnimationFrame(raf);
     };
   }, []);
+  // Looping animations make Chromium redraw the whole (transparent, always-on-top) window every frame, which on a
+  // 144 Hz display cost more than half a CPU core for a pet the size of a coin. So the pet moves in short bursts
+  // and is perfectly still in between (no animation running = no frames drawn).
+  const [awake, setAwake] = useState(false);
+  useEffect(() => {
+    let t = 0;
+    const rest = () => {
+      setAwake(false);
+      t = window.setTimeout(wake, 10_000 + Math.random() * 8000);
+    };
+    const wake = () => {
+      setAwake(true);
+      t = window.setTimeout(rest, 3300); // one full bob (3.2 s), then it settles
+    };
+    t = window.setTimeout(wake, 2500);
+    return () => window.clearTimeout(t);
+  }, []);
   return (
-    <span ref={wrap} className="nx idle-pet" title={`${pet.name} · level ${pet.level}`}>
+    <span ref={wrap} className={`nx idle-pet${awake ? " awake" : ""}`} title={`${pet.name} · level ${pet.level}`}>
       <PetArt kind={pet.kind} acc={pet.acc} />
     </span>
   );

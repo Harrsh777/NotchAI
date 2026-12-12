@@ -374,7 +374,7 @@ export function Copilot() {
         >
           {screenContext ? <Eye size={15} /> : <EyeOff size={15} />}
         </button>
-        <button type="button" className={`mic-btn ${listening ? "on" : ""}`} onClick={toggleMic} title="Speak (Ctrl+Alt+A)">
+        <button type="button" className={`mic-btn ${listening ? "on" : ""}`} onClick={toggleMic} title="Speak (Alt+A)">
           {listening ? <Square size={12} fill="currentColor" /> : <Mic size={15} />}
         </button>
         <button type="submit" className="send-btn" disabled={busy || (!draft.trim() && !listening)} title="Send (Enter)">

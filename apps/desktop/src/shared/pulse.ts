@@ -30,7 +30,7 @@ export interface PulseSettings {
 export const LUCKNOW: PulseCity = { name: "Lucknow", lat: 26.8467, lon: 80.9462 };
 
 export const DEFAULT_PULSE: PulseSettings = {
-  news: false,
+  news: true,
   topics: ["ai", "tech"],
   everyMin: 15,
   onlyIdle: false,
@@ -78,7 +78,7 @@ export function sanitizePulse(p: Partial<PulseSettings> | undefined): PulseSetti
   const c = p?.city;
   const validCity = c && typeof c.name === "string" && Number.isFinite(c.lat) && Number.isFinite(c.lon) && Math.abs(c.lat) <= 90 && Math.abs(c.lon) <= 180;
   return {
-    news: p?.news === true,
+    news: p?.news ?? d.news,
     topics: Array.isArray(p?.topics) ? [...new Set(p.topics.filter(isTopic))] : d.topics,
     everyMin: (EVERY_OPTIONS as readonly number[]).includes(p?.everyMin as number) ? (p!.everyMin as PulseSettings["everyMin"]) : d.everyMin,
     onlyIdle: p?.onlyIdle === true,
@@ -421,4 +421,6 @@ export type Peek =
       held: number;
     }
   | { kind: "weather"; icon: WxEvent["kind"]; title: string; sub: string }
+  /** A heads-up from Signals: another app's notification, an important email, battery, Wi-Fi or a plan change. */
+  | { kind: "toast"; src: "notif" | "mail" | "battery" | "wifi" | "plan" | "meeting" | "screentime"; level: string; app?: string; title: string; sub: string; at: number; id?: string }
   | { kind: "break"; minutes: number };

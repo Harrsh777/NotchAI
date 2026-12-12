@@ -2,6 +2,7 @@
 import type { DropSettings } from "./drop";
 import type { TileLayout } from "./tiles";
 import { DEFAULT_PULSE, type PulseSettings } from "./pulse";
+import { DEFAULT_SIGNALS, type SignalsSettings } from "./signals";
 
 export type Theme = "midnight" | "graphite" | "glass" | "liquid";
 export type Accent = "amber" | "violet" | "cyan" | "rose" | "lime";
@@ -47,6 +48,29 @@ export interface LayoutSettings {
   clock24h: boolean;
   /** Show the Nook / Scripts tab bar. */
   showTabs: boolean;
+  /** notch: grows out of the screen edge; island: a pill floating just below it; line: a slim bar until you open it. */
+  shape: NotchShape;
+  /** Size of the whole notch, 0.8 – 1.25. */
+  scale: number;
+  /** A soft light around the notch's edge. */
+  edge: EdgeLight;
+}
+
+export type NotchShape = "notch" | "island" | "line";
+export type EdgeLight = "off" | "soft" | "breathe" | "comet";
+export const NOTCH_SHAPES: NotchShape[] = ["notch", "island", "line"];
+export const EDGE_LIGHTS: EdgeLight[] = ["off", "soft", "breathe", "comet"];
+export const SCALE_MIN = 0.8;
+export const SCALE_MAX = 1.25;
+
+/** Reads the look settings safely (older saved settings do not have them). */
+export function notchLook(l: Partial<LayoutSettings> | undefined): { shape: NotchShape; scale: number; edge: EdgeLight } {
+  const scale = typeof l?.scale === "number" && Number.isFinite(l.scale) ? Math.min(SCALE_MAX, Math.max(SCALE_MIN, l.scale)) : 1;
+  return {
+    shape: NOTCH_SHAPES.includes(l?.shape as NotchShape) ? (l!.shape as NotchShape) : "notch",
+    scale,
+    edge: EDGE_LIGHTS.includes(l?.edge as EdgeLight) ? (l!.edge as EdgeLight) : "off",
+  };
 }
 
 export const PRESET_WIDGETS: Record<Exclude<NotchPreset, "custom">, NotchWidgets> = {
@@ -94,6 +118,12 @@ export interface Settings {
   drop: DropSettings;
   /** News peeks, event-based weather and break reminders: the things that keep the notch alive. */
   pulse: PulseSettings;
+  /** Volume / brightness bars, battery, Wi-Fi, app notifications, important emails and plan changes in the notch. */
+  signals: SignalsSettings;
+  /** Watch for Meet / Teams / Zoom calls and show that one is going on. Off until the user turns it on. */
+  meetingDetect: boolean;
+  /** While a detected meeting is on, listen to it and keep a live transcript, then write notes when it ends. */
+  meetingAutoNotes: boolean;
 }
 
 // ---------- accounts ----------
@@ -331,10 +361,16 @@ export const DEFAULT_SETTINGS: Settings = {
     idleDate: false,
     clock24h: false,
     showTabs: true,
+    shape: "notch",
+    scale: 1,
+    edge: "off",
   },
   tiles: { order: [], hidden: [] },
   drop: { cloudConsent: "ask", outputDir: "", ocrLanguages: "eng", translateTo: "English" },
   pulse: DEFAULT_PULSE,
+  signals: DEFAULT_SIGNALS,
+  meetingDetect: false,
+  meetingAutoNotes: true,
 };
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : DeepPartial<T[K]>) : T[K] };

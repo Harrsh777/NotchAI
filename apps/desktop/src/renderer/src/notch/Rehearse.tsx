@@ -436,7 +436,7 @@ export function Rehearse({ onExit }: { onExit: () => void }) {
             placeholder={phase === "pitch" ? "Speak your pitch, or type it here…" : "Answer by voice, or type…"}
             spellCheck={false}
           />
-          <button type="button" className={`mic-btn ${listening ? "on" : ""}`} onClick={toggleMic} title={listening ? "Stop listening" : "Speak (Ctrl+Alt+A)"}>
+          <button type="button" className={`mic-btn ${listening ? "on" : ""}`} onClick={toggleMic} title={listening ? "Stop listening" : "Speak (Alt+A)"}>
             {listening ? <Square size={12} fill="currentColor" /> : <Mic size={15} />}
           </button>
           <button type="submit" className="send-btn" disabled={thinking || (!draft.trim() && !partial.trim())} title={phase === "pitch" ? "Done pitching" : "Send"}>

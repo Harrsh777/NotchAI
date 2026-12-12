@@ -17,6 +17,7 @@ export async function authenticate(header: string | undefined): Promise<Identity
   const token = header?.startsWith("Bearer ") ? header.slice(7).trim() : "";
   if (!token) return null;
   if (config.devAuth && token === "dev") return { sub: "dev-user" };
+  if (config.devAuth && /^dev:[a-z0-9]{1,16}$/.test(token)) return { sub: `dev-${token.slice(4)}` }; // extra test accounts (never on Lambda)
   if (!config.cognito.userPoolId || !config.cognito.clientId) return null;
   verifier ??= CognitoJwtVerifier.create({ userPoolId: config.cognito.userPoolId, clientId: config.cognito.clientId, tokenUse: "access" });
   try {

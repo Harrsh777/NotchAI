@@ -9,7 +9,7 @@ import type { DisplayInfo, NotchCommand, StudioSection } from "../shared/types";
  * when the pointer is over the shape (mouse-move events are forwarded even while ignoring clicks).
  */
 
-export const NOTCH_CANVAS = { width: 860, height: 560 };
+export const NOTCH_CANVAS = { width: 1100, height: 760 };
 
 let notch: BrowserWindow | null = null;
 let studio: BrowserWindow | null = null;

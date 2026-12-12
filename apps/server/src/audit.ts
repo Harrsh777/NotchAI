@@ -17,6 +17,7 @@ export type AuditEvent =
   | "chat" | "task" | "voice_session" | "sync_push" | "sync_pull" | "data_deleted" | "account_deleted" | "account_delete_failed"
   | "billing_subscribe" | "billing_cancel" | "billing_webhook" | "billing_paid" | "billing_payment_failed"
   | "share_created" | "share_viewed" | "share_downloaded" | "share_password_failed" | "share_updated" | "share_revoked" | "share_deleted" | "share_cleanup" | "share_reported" | "share_held"
+  | "vault_created" | "vault_key" | "vault_deleted" | "vault_cleanup"
   | "mail_connected" | "mail_disconnected" | "mail_sent" | "mail_failed"
   | "admin_login" | "admin_login_failed" | "admin_view" | "admin_denied"
   | "rate_limited" | "unauthorized";

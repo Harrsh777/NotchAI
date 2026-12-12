@@ -418,6 +418,20 @@ async function readMail(id: unknown): Promise<{ text: string; to: string; cc: st
   }
 }
 
+/** The newest mail of every readable account, classified on this PC only. Used by the "important email" watcher. */
+export async function recentForWatch(limit = 15): Promise<{ accountId: string; email: string; mails: InboxMail[] }[]> {
+  const out: { accountId: string; email: string; mails: InboxMail[] }[] = [];
+  for (const a of await load()) {
+    if (!a.canRead) continue;
+    try {
+      out.push({ accountId: a.id, email: a.email, mails: await fetchInbox(a, limit) });
+    } catch {
+      /* offline or a wrong password: try again next time */
+    }
+  }
+  return out;
+}
+
 export const area: ToolArea = {
   register(handle) {
     handle("tool:inbox:presets", () => PRESETS);
